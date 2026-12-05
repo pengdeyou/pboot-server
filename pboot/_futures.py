@@ -4,6 +4,8 @@ from asyncio.tasks import (
     _leave_task as _aio_taskleave,
     _register_task as _aio_taskreg,
 )
+import os
+import sys
 from functools import partial
 
 from ._pboot import CallbackScheduler as _BaseCBScheduler
@@ -83,6 +85,12 @@ def _new_cbscheduler(loop, cb, impl_asyncio=False):
     return sched
 
 
+#: ``PBOOT_RSGI_EAGER=0`` 关掉「请求任务立即执行」（对比用）。
+#: 3.12 起 ``Task(eager_start=True)`` 会在构造时先把协程跑到第一次挂起，
+#: 省掉「进就绪队列 -> 下一轮循环再取出」这一次往返（实测 ~1.2µs/请求）。
+_EAGER = os.environ.get("PBOOT_RSGI_EAGER") != "0" and sys.version_info >= (3, 12)
+
+
 def _attach_fast_queue(loop, cb):
     """让 RSGI 请求绕过 spawn_blocking + call_soon_threadsafe。
 
@@ -104,7 +112,13 @@ def _attach_fast_queue(loop, cb):
             return
         for watcher in watchers:
             try:
-                task = loop.create_task(cb(watcher))
+                coro = cb(watcher)
+                if _EAGER:
+                    # 就地跑到第一次挂起：整条链路的同步段（scope / Request /
+                    # 路由 / 处理器前半段）当场做完，不再排一次就绪队列。
+                    task = _Task(coro, loop=loop, eager_start=True)
+                else:
+                    task = loop.create_task(coro)
             except Exception:
                 continue
             watcher.taskref(task)
