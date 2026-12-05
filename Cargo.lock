@@ -840,7 +840,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "pboot"
+name = "pboot-server"
 version = "7.0.0"
 dependencies = [
  "anyhow",

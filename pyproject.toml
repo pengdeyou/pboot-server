@@ -62,8 +62,8 @@ winloop = [
 all = ['pboot[dotenv,pname,reload]']
 
 [project.urls]
-Homepage = 'https://gitee.com/pboot-org/pboot-server'
-Source = 'https://gitee.com/pboot-org/pboot-server'
+Homepage = 'https://github.com/pengdeyou/pboot-server'
+Source = 'https://github.com/pengdeyou/pboot-server'
 
 [dependency-groups]
 build = [

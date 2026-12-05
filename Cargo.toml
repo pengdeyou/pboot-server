@@ -1,5 +1,5 @@
 [package]
-name = "pboot"
+name = "pboot-server"
 version = "7.0.0"
 description = "A Rust HTTP/1-2 and WebSocket server for Python applications, speaking RSGI, ASGI and WSGI"
 authors = ["Giovanni Barillari <g@baro.dev>", "pboot-org"]
@@ -9,8 +9,8 @@ edition = "2024"
 keywords = ["web", "asyncio", "rsgi", "asgi", "server"]
 
 readme = "README.md"
-homepage = "https://gitee.com/pboot-org/pboot-server"
-repository = "https://gitee.com/pboot-org/pboot-server"
+homepage = "https://github.com/pengdeyou/pboot-server"
+repository = "https://github.com/pengdeyou/pboot-server"
 
 include = [
     "/Cargo.toml",
