@@ -233,6 +233,14 @@ impl RSGIHTTPProtocol {
         }
     }
 
+    /// 精简 JSON 的终态：不传 header，content-type 固定、length 由 Rust 兜。
+    #[pyo3(signature = (status, body=vec![].into()))]
+    fn response_json(&self, status: u16, body: Cow<[u8]>) {
+        if let Some(tx) = self.tx.lock().unwrap().take() {
+            _ = tx.send(PyResponse::Body(PyResponseBody::json_plain(status, body.into())));
+        }
+    }
+
     #[pyo3(signature = (status=200, headers=vec![], body=vec![].into()))]
     fn response_bytes(&self, status: u16, headers: Vec<(PyBackedStr, PyBackedStr)>, body: Cow<[u8]>) {
         if let Some(tx) = self.tx.lock().unwrap().take() {

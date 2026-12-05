@@ -329,6 +329,24 @@ impl PyResponseBody {
         }
     }
 
+    /// 精简 JSON 的终态：content-type 固定、content-length 由 body 长度算。
+    ///
+    /// 比 [`Self::json_b`] 再省一步——Python 侧连「两个 header 元组」都不用
+    /// 建，`fast_json` 只把 body 丢过来。
+    pub fn json_plain(status: u16, body: Box<[u8]>) -> Self {
+        let mut headers = HeaderMap::with_capacity(3);
+        headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+        headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len() as u64));
+        headers.entry(SERVER).or_insert(crate::http::HV_SERVER);
+        Self {
+            status: status.try_into().unwrap(),
+            headers,
+            body: http_body_util::Full::new(Bytes::from(body))
+                .map_err(std::convert::Into::into)
+                .boxed(),
+        }
+    }
+
     pub fn new(status: u16, headers: Vec<(PyBackedStr, PyBackedStr)>, body: HTTPResponseBody) -> Self {
         Self {
             status: status.try_into().unwrap(),
