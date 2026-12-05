@@ -1,4 +1,5 @@
 import json
+import os
 import pathlib
 import re
 from collections.abc import Callable
@@ -106,6 +107,23 @@ def option(*param_decls: str, cls: type[click.Option] | None = None, **attrs: An
     return click.option(*param_decls, cls=cls, **attrs)
 
 
+def _resolve_workers(value: str) -> int:
+    """``--workers`` 收整数或 ``auto``；``auto`` = 核数的一半。
+
+    一个 worker 要两个线程才跑得满：Python 线程 + Reactor 线程。核数给满就是
+    双倍过订阅，实测 4 vCPU 上 4 个 worker 比 2 个还慢（PBOOT-PERF.md §7.16）。
+    """
+    if value.strip().lower() == 'auto':
+        return max(1, (os.cpu_count() or 1) // 2)
+    try:
+        resolved = int(value)
+    except ValueError:
+        raise click.BadParameter('要一个整数，或 "auto"')
+    if resolved < 1:
+        raise click.BadParameter('至少要 1 个 worker')
+    return resolved
+
+
 @click.command(
     context_settings={'show_default': True},
     help='APP  Application target to serve.  [required]',
@@ -129,7 +147,16 @@ def option(*param_decls: str, cls: type[click.Option] | None = None, **attrs: An
 )
 @option('--http', type=EnumType(HTTPModes), default=HTTPModes.auto, help='HTTP version')
 @option('--ws/--no-ws', 'websockets', default=True, help='Enable websockets handling')
-@option('--workers', type=click.IntRange(1), default=1, help='Number of worker processes')
+@option(
+    '--workers',
+    type=str,
+    default='1',
+    help=(
+        'Number of worker processes: an integer, or "auto" for half the CPU cores '
+        '(each worker is a Python process plus a reactor thread, so cores/2 keeps '
+        'both threads busy without oversubscribing).'
+    ),
+)
 @option(
     '--blocking-threads',
     type=click.IntRange(1),
@@ -505,6 +532,17 @@ def cli(
     process_name: str | None,
     pid_file: pathlib.Path | None,
 ) -> None:
+    workers = _resolve_workers(workers)
+    cores = os.cpu_count() or 1
+    if workers == 1 and cores >= 4:
+        from .log import logger
+
+        logger.warning(
+            'using 1 worker on %d cores, consider `--workers auto` (%d workers)',
+            cores,
+            max(1, cores // 2),
+        )
+
     log_dictconfig = None
     if log_config:
         with log_config.open() as log_config_file:

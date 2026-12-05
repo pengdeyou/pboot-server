@@ -208,8 +208,9 @@ Options:
                                   default: (auto)]
   --ws / --no-ws                  Enable websockets handling  [env var:
                                   PBOOT_WEBSOCKETS; default: (enabled)]
-  --workers INTEGER RANGE         Number of worker processes  [env var:
-                                  PBOOT_WORKERS; default: 1; x>=1]
+  --workers TEXT                  Number of worker processes: an integer, or
+                                  "auto" for half the CPU cores  [env var:
+                                  PBOOT_WORKERS; default: 1]
   --blocking-threads INTEGER RANGE
                                   Number of blocking threads (per worker)
                                   [env var: PBOOT_BLOCKING_THREADS; x>=1]
@@ -489,7 +490,7 @@ Pboot offers different options to configure the number of workers and threads to
 
 In general, Pboot will try its best to automatically pick proper values for the threading configuration, leaving to you the responsibility to choose the number of workers you need.    
 There is no *golden rule* here, as these numbers will vastly depend both on your application behavior and the deployment target, but we can list some suggestions:
-- matching the amount of CPU cores for the workers is generally the best starting point; on containerized environments like docker or k8s is best to have 1 worker per container though and scale your containers using the relevant orchestrator;
+- **half the amount of CPU cores is the measured sweet spot**: each worker runs a Python thread plus a Rust reactor thread, so one worker per core double-books every core. On a 4 vCPU box, 2 workers beat both 1 and 4 (see `PBOOT-PERF.md` §7.16–7.17); `--workers auto` picks exactly that value, and a single worker on a ≥4 core machine logs a hint suggesting it. On containerized environments like docker or k8s it is usually best to keep 1 worker per container and scale containers with the orchestrator instead;
 - the default number of **runtime threads** and **runtime blocking threads** is fine for the vast majority of applications out there; you might want to increase the first for applications dealing with several concurrently opened websockets or if you primarily use HTTP/2, and lowering the second only if you serve the same few files to a lot of connections;
 
 In regards of blocking threads, the option is irrelevant on asynchronous protocols, as all the interop will happen with the AsyncIO event loop which will also be the one holding the GIL for the vast majority of the time, and thus the value is fixed to a single thread; on synchronous protocols like WSGI instead, it will be the maximum amount of threads interacting – and thus trying to acquire the GIL – with your application code. All those threads will be spawned on-demand depending on the amount of concurrency, and they'll be shutdown after the amount of inactivity time specified with the relevant setting.    
