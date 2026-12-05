@@ -133,6 +133,15 @@ byte when the loop has not already been woken. With `uvloop` installed
 same endpoint runs a little faster and with a lower p50, since the reader fires
 through libuv rather than the selector loop.
 
+Two more entry points exist for frameworks that want to stay off the boundary:
+`HTTPProtocol.asgi_scope(root_path, asgi, extensions)` builds the whole 14-key
+ASGI scope dict in one call (instead of a dozen getters plus two address
+strings split apart in Python), and `HTTPProtocol.response_json_b(status,
+content_type, body)` writes a response whose `content-length` the server derives
+from the body, so no header list has to cross the boundary at all. Both are
+opt-in from the framework side (`pboot_web` uses them by default, with
+`PBOOT_RSGI_SCOPE=py` and `PBOOT_RSGI_JSON=0` to go back).
+
 ### WSGI
 
 Create an application your `main.py`:
