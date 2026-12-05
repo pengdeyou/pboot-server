@@ -1,7 +1,7 @@
 use futures::{StreamExt, sink::SinkExt};
 use http_body_util::BodyExt;
 use hyper::body;
-use pyo3::{prelude::*, pybacked::PyBackedStr};
+use pyo3::{prelude::*, pybacked::{PyBackedBytes, PyBackedStr}};
 use std::{
     borrow::Cow,
     pin::Pin,
@@ -193,6 +193,31 @@ impl RSGIHTTPProtocol {
     fn response_empty(&self, status: u16, headers: Vec<(PyBackedStr, PyBackedStr)>) {
         if let Some(tx) = self.tx.lock().unwrap().take() {
             _ = tx.send(PyResponse::Body(PyResponseBody::empty(status, headers)));
+        }
+    }
+
+    /// ``response_empty`` with the header pairs kept as bytes.
+    #[pyo3(signature = (status=200, headers=vec![]))]
+    fn response_empty_b(&self, status: u16, headers: Vec<(PyBackedBytes, PyBackedBytes)>) {
+        if let Some(tx) = self.tx.lock().unwrap().take() {
+            _ = tx.send(PyResponse::Body(PyResponseBody::empty_b(status, headers)));
+        }
+    }
+
+    /// ``response_bytes`` with the header pairs kept as bytes.
+    #[pyo3(signature = (status=200, headers=vec![], body=vec![].into()))]
+    fn response_bytes_b(
+        &self,
+        status: u16,
+        headers: Vec<(PyBackedBytes, PyBackedBytes)>,
+        body: Cow<[u8]>,
+    ) {
+        if let Some(tx) = self.tx.lock().unwrap().take() {
+            _ = tx.send(PyResponse::Body(PyResponseBody::from_bytes_b(
+                status,
+                headers,
+                body.into(),
+            )));
         }
     }
 

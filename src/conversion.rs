@@ -1,5 +1,5 @@
 use hyper::header;
-use pyo3::{IntoPyObjectExt, prelude::*, pybacked::PyBackedStr};
+use pyo3::{IntoPyObjectExt, prelude::*, pybacked::{PyBackedBytes, PyBackedStr}};
 
 use crate::{
     http,
@@ -97,6 +97,25 @@ pub(crate) fn worker_http2_config_from_py(py: Python, cfg: Option<Py<PyAny>>) ->
         },
     };
     Ok(ret)
+}
+
+/// Headers that arrive as ``bytes`` pairs.
+///
+/// The Python side already stores response headers as bytes, so this path skips
+/// the ``str`` extraction and the UTF-8 validation `from_str` performs.
+#[inline(always)]
+pub(crate) fn headers_from_py_bytes(inp: Vec<(PyBackedBytes, PyBackedBytes)>) -> header::HeaderMap {
+    let mut headers = header::HeaderMap::with_capacity(inp.len() + 3);
+    for (key, value) in inp {
+        if let (Ok(hkey), Ok(hval)) = (
+            header::HeaderName::from_bytes(key.as_ref()),
+            header::HeaderValue::from_bytes(value.as_ref()),
+        ) {
+            headers.append(hkey, hval);
+        }
+    }
+    headers.entry(header::SERVER).or_insert(http::HV_SERVER);
+    headers
 }
 
 #[inline(always)]

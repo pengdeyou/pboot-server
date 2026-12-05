@@ -4,13 +4,13 @@ use http_body_util::BodyExt;
 use hyper::{Method, Uri, Version, body::Bytes, header::HeaderMap, http::uri::Authority};
 use percent_encoding::percent_decode_str;
 use pyo3::types::{PyBytes, PyIterator, PyList, PyString};
-use pyo3::{prelude::*, pybacked::PyBackedStr};
+use pyo3::{prelude::*, pybacked::{PyBackedBytes, PyBackedStr}};
 use std::borrow::Cow;
 use tokio::fs::File;
 use tokio_util::io::ReaderStream;
 
 use crate::{
-    conversion::headers_from_py,
+    conversion::{headers_from_py, headers_from_py_bytes},
     http::{HTTPProto, HTTPResponseBody, empty_body, response_404, response_500},
     net::SockAddr,
 };
@@ -55,6 +55,16 @@ impl RSGIHeaders {
             if let Ok(v) = val.to_str() {
                 ret.push((key.as_str(), v));
             }
+        }
+        ret
+    }
+
+    /// Same pairs as :meth:`items`, but as bytes: the framework keeps headers in
+    /// bytes, so this skips one `str.encode` per key and value.
+    fn items_bytes(&self) -> Vec<(&[u8], &[u8])> {
+        let mut ret = Vec::with_capacity(self.inner.len());
+        for (key, val) in &self.inner {
+            ret.push((key.as_str().as_bytes(), val.as_bytes()));
         }
         ret
     }
@@ -191,9 +201,25 @@ macro_rules! rsgi_scope_cls {
                 percent_decode_str(self.uri.path()).decode_utf8_lossy()
             }
 
+            /// ``path`` as UTF-8 bytes, already percent-decoded: the framework
+            /// stores ``raw_path`` as bytes and would otherwise re-encode it.
+            #[getter(path_bytes)]
+            fn get_path_bytes(&self) -> Vec<u8> {
+                percent_decode_str(self.uri.path())
+                    .decode_utf8_lossy()
+                    .as_bytes()
+                    .to_vec()
+            }
+
             #[getter(query_string)]
             fn get_query_string(&self) -> &str {
                 self.uri.query().unwrap_or("")
+            }
+
+            /// ``query_string`` as ASCII bytes, for the same reason as ``path_bytes``.
+            #[getter(query_bytes)]
+            fn get_query_bytes(&self) -> Vec<u8> {
+                self.uri.query().unwrap_or("").as_bytes().to_vec()
             }
         }
     };
@@ -229,6 +255,28 @@ pub(crate) struct PyResponseFileRange {
 }
 
 impl PyResponseBody {
+    pub fn empty_b(status: u16, headers: Vec<(PyBackedBytes, PyBackedBytes)>) -> Self {
+        Self {
+            status: status.try_into().unwrap(),
+            headers: headers_from_py_bytes(headers),
+            body: empty_body(),
+        }
+    }
+
+    pub fn from_bytes_b(
+        status: u16,
+        headers: Vec<(PyBackedBytes, PyBackedBytes)>,
+        body: Box<[u8]>,
+    ) -> Self {
+        Self {
+            status: status.try_into().unwrap(),
+            headers: headers_from_py_bytes(headers),
+            body: http_body_util::Full::new(Bytes::from(body))
+                .map_err(std::convert::Into::into)
+                .boxed(),
+        }
+    }
+
     pub fn new(status: u16, headers: Vec<(PyBackedStr, PyBackedStr)>, body: HTTPResponseBody) -> Self {
         Self {
             status: status.try_into().unwrap(),
