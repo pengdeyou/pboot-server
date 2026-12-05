@@ -1,7 +1,9 @@
+import os
+
 import click
 import pytest
 
-from pboot.cli import Duration
+from pboot.cli import Duration, _resolve_workers
 
 
 @pytest.mark.parametrize(
@@ -47,3 +49,23 @@ def test_duration_convert_out_of_range(value: str, error_message: str) -> None:
     duration_type = Duration(10, 100)
     with pytest.raises(click.BadParameter, match=error_message):
         duration_type.convert(value, None, None)
+
+
+@pytest.mark.parametrize(
+    ('value', 'expected'),
+    (
+        ('1', 1),
+        ('2', 2),
+        (' 8 ', 8),
+        ('auto', max(1, (os.cpu_count() or 1) // 2)),
+        ('AUTO', max(1, (os.cpu_count() or 1) // 2)),
+    ),
+)
+def test_workers_resolve(value: str, expected: int) -> None:
+    assert _resolve_workers(value) == expected
+
+
+@pytest.mark.parametrize('value', ('0', '-3', 'abc', '', 'two'))
+def test_workers_resolve_rejects(value: str) -> None:
+    with pytest.raises(click.BadParameter):
+        _resolve_workers(value)
