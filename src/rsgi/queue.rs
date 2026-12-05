@@ -36,6 +36,9 @@ pub(crate) struct FastQueue {
     reader: UnixStream,
     /// Python 侧注册 reader 失败时置 false，退回 spawn_blocking，避免请求卡死。
     enabled: AtomicBool,
+    /// 事件循环「已被叫醒、还没来取货」。队列里有货未取时再写字节就是白花一次
+    /// 系统调用：批量到达时 N 个请求只写 1 次。
+    waking: AtomicBool,
 }
 
 static QUEUE: OnceLock<Arc<FastQueue>> = OnceLock::new();
@@ -58,6 +61,15 @@ impl FastQueue {
             let mut items = self.items.lock().unwrap();
             items.push(item);
         }
+        self.wake();
+    }
+
+    #[inline]
+    fn wake(&self) {
+        // 已经叫醒过就不必再叫：事件循环醒来会一次性把队列取空。
+        if self.waking.swap(true, Ordering::AcqRel) {
+            return;
+        }
         let byte = 0u8;
         unsafe {
             libc::write(self.writer.as_raw_fd(), (&byte as *const u8).cast(), 1);
@@ -74,8 +86,24 @@ impl FastQueue {
                 break;
             }
         }
+        let mut out = Vec::new();
+        loop {
+            // 锁内只做一次 take，把整批搬走；搬空才退出。
+            let mut items = self.items.lock().unwrap();
+            if items.is_empty() {
+                break;
+            }
+            out.append(&mut items);
+        }
+        // 熄灯必须在「最后一次搬空之后」：熄灯前入队、并且看见灯还亮着而跳过写字节
+        // 的请求，只能靠下面这次补搬带走，否则它就永远等不到唤醒。
+        self.waking.store(false, Ordering::Release);
         let mut items = self.items.lock().unwrap();
-        std::mem::take(&mut *items)
+        if !items.is_empty() {
+            out.append(&mut items);
+        }
+        drop(items);
+        out
     }
 }
 
@@ -109,6 +137,7 @@ fn rsgi_fast_init() -> PyResult<RawFd> {
         writer,
         reader,
         enabled: AtomicBool::new(true),
+        waking: AtomicBool::new(false),
     });
     if QUEUE.set(queue).is_err() {
         return Ok(-1);

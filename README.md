@@ -127,6 +127,12 @@ The channel belongs to one event loop per process. If a second loop shows up
 and every request falls back to the original path. Set `PBOOT_RSGI_QUEUE=0` to
 opt out explicitly.
 
+One wake-up per batch, not per request: the reactor only writes the socketpair
+byte when the loop has not already been woken. With `uvloop` installed
+(`pip install "pboot[uvloop]"`, picked up automatically by `--loop auto`) the
+same endpoint runs a little faster and with a lower p50, since the reader fires
+through libuv rather than the selector loop.
+
 ### WSGI
 
 Create an application your `main.py`:
