@@ -221,6 +221,18 @@ impl RSGIHTTPProtocol {
         }
     }
 
+    /// 精简 JSON 专用：只带 content-type，content-length 由 Rust 按 body 长度补。
+    #[pyo3(signature = (status, content_type, body=vec![].into()))]
+    fn response_json_b(&self, status: u16, content_type: &[u8], body: Cow<[u8]>) {
+        if let Some(tx) = self.tx.lock().unwrap().take() {
+            _ = tx.send(PyResponse::Body(PyResponseBody::json_b(
+                status,
+                content_type,
+                body.into(),
+            )));
+        }
+    }
+
     #[pyo3(signature = (status=200, headers=vec![], body=vec![].into()))]
     fn response_bytes(&self, status: u16, headers: Vec<(PyBackedStr, PyBackedStr)>, body: Cow<[u8]>) {
         if let Some(tx) = self.tx.lock().unwrap().take() {

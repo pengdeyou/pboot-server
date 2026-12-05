@@ -1,9 +1,9 @@
 use anyhow::Result;
 use futures::TryStreamExt;
 use http_body_util::BodyExt;
-use hyper::{Method, Uri, Version, body::Bytes, header::HeaderMap, http::uri::Authority};
+use hyper::{Method, Uri, Version, body::Bytes, header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderValue, SERVER}, http::uri::Authority};
 use percent_encoding::percent_decode_str;
-use pyo3::types::{PyBytes, PyIterator, PyList, PyString};
+use pyo3::types::{PyBytes, PyDict, PyIterator, PyList, PyString};
 use pyo3::{prelude::*, pybacked::{PyBackedBytes, PyBackedStr}};
 use std::borrow::Cow;
 use tokio::fs::File;
@@ -221,6 +221,40 @@ macro_rules! rsgi_scope_cls {
             fn get_query_bytes(&self) -> Vec<u8> {
                 self.uri.query().unwrap_or("").as_bytes().to_vec()
             }
+
+            /// 一次 FFI 把 14 键的 ASGI scope dict 建完。
+            ///
+            /// 走 Python 侧 ``build_scope`` 要逐键 set + 取两次 ``server`` /
+            /// ``client`` 字符串再拆回元组，一次请求七八次边界往返；这里一趟做完。
+            #[pyo3(signature = (root_path, asgi, extensions))]
+            fn asgi_scope<'p>(
+                &self,
+                py: Python<'p>,
+                root_path: &str,
+                asgi: Bound<'p, PyAny>,
+                extensions: Bound<'p, PyAny>,
+            ) -> PyResult<Bound<'p, PyDict>> {
+                let path = percent_decode_str(self.uri.path()).decode_utf8_lossy();
+                let out = PyDict::new(py);
+                out.set_item("type", $proto)?;
+                out.set_item("asgi", asgi)?;
+                out.set_item("http_version", self.get_http_version())?;
+                out.set_item("server", (self.server.ip(), self.server.port()))?;
+                out.set_item("client", (self.client.ip(), self.client.port()))?;
+                out.set_item("scheme", self.scheme.as_str())?;
+                out.set_item("method", self.method.as_str())?;
+                out.set_item("root_path", root_path)?;
+                out.set_item("path", path.as_ref())?;
+                out.set_item("raw_path", PyBytes::new(py, path.as_bytes()))?;
+                out.set_item(
+                    "query_string",
+                    PyBytes::new(py, self.uri.query().unwrap_or("").as_bytes()),
+                )?;
+                out.set_item("headers", self.headers.items_bytes())?;
+                out.set_item("state", PyDict::new(py))?;
+                out.set_item("extensions", extensions)?;
+                Ok(out)
+            }
         }
     };
 }
@@ -271,6 +305,24 @@ impl PyResponseBody {
         Self {
             status: status.try_into().unwrap(),
             headers: headers_from_py_bytes(headers),
+            body: http_body_util::Full::new(Bytes::from(body))
+                .map_err(std::convert::Into::into)
+                .boxed(),
+        }
+    }
+
+    /// 精简 JSON 响应的专用构造：头只有 content-length + content-type，长度由
+    /// body 自己算出来，省掉一次 Python ``list[(bytes, bytes)]`` 的转换和解析。
+    pub fn json_b(status: u16, content_type: &[u8], body: Box<[u8]>) -> Self {
+        let mut headers = HeaderMap::with_capacity(3);
+        if let Ok(value) = HeaderValue::from_bytes(content_type) {
+            headers.insert(CONTENT_TYPE, value);
+        }
+        headers.insert(CONTENT_LENGTH, HeaderValue::from(body.len() as u64));
+        headers.entry(SERVER).or_insert(crate::http::HV_SERVER);
+        Self {
+            status: status.try_into().unwrap(),
+            headers,
             body: http_body_util::Full::new(Bytes::from(body))
                 .map_err(std::convert::Into::into)
                 .boxed(),
