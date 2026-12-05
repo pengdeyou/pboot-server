@@ -155,6 +155,17 @@ per-request CPU down ~5%. All of these are opt-in from the framework side
 (`pboot_web` uses them by default, with `PBOOT_RSGI_SCOPE=py`,
 `PBOOT_RSGI_JSON=0` and `PBOOT_RSGI_JSONP=0` to go back).
 
+A last micro-step is available but **off by default**: `PBOOT_RSGI_INLINE=1`
+pushes each drained coroutine to completion inside the reader callback, so a
+handler that never awaits finishes without a `Task` object being allocated at
+all (on the `/json` benchmark 242,000 of 242,000 requests completed inline, zero
+suspensions; per-request CPU fell in all six pinned A/B rounds by 0.3-1.0us,
+about 2-3%, while rps stayed inside the +/-5% noise band). It is opt-in because
+the synchronous part of the handler then runs outside a task, which makes
+`asyncio.current_task()` return `None` - libraries that look the current task up
+(anyio cancel scopes, structured concurrency) would break. Per-request CPU is
+the trustworthy number here, not rps.
+
 ### WSGI
 
 Create an application your `main.py`:

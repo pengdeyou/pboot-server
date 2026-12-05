@@ -6,6 +6,7 @@ from asyncio.tasks import (
 )
 import os
 import sys
+import types
 from functools import partial
 
 from ._pboot import CallbackScheduler as _BaseCBScheduler
@@ -90,6 +91,19 @@ def _new_cbscheduler(loop, cb, impl_asyncio=False):
 #: 省掉「进就绪队列 -> 下一轮循环再取出」这一次往返（实测 ~1.2µs/请求）。
 _EAGER = os.environ.get("PBOOT_RSGI_EAGER") != "0" and sys.version_info >= (3, 12)
 
+#: ``PBOOT_RSGI_INLINE=1`` 打开「跑完就不建 Task」（默认关，见下）。
+#:
+#: 精简 JSON 处理器通常一次 await 都没有：把协程直接推进到底就能处理完，
+#: 连 Task 对象都不用分配（实测 100% 的 /json 请求走这条路，每请求省 0.3–1µs）。
+#: 真挂起了才退回 eager Task，控制流不变。
+#:
+#: 默认关闭的原因是语义代价：协程的同步段这时跑在 reader 回调里而不是 Task 里，
+#: 于是 ``asyncio.current_task()`` 返回 None。anyio 的 cancel scope、结构化并发
+#: 这类会查当前任务的库会因此报错，所以交给用的人显式打开。
+_INLINE = os.environ.get("PBOOT_RSGI_INLINE") == "1"
+
+_CORO_TYPE = types.CoroutineType
+
 
 def _attach_fast_queue(loop, cb):
     """让 RSGI 请求绕过 spawn_blocking + call_soon_threadsafe。
@@ -113,6 +127,18 @@ def _attach_fast_queue(loop, cb):
         for watcher in watchers:
             try:
                 coro = cb(watcher)
+                if _INLINE and isinstance(coro, _CORO_TYPE):
+                    # 同步就能跑完的请求（纯 JSON 响应、命中缓存的 404 之类）在
+                    # 这里直接结束，一次 Task 分配、一次就绪队列往返都省掉。
+                    try:
+                        coro.send(None)
+                    except StopIteration:
+                        continue
+                    except BaseException as exc:  # noqa: BLE001
+                        loop.call_exception_handler(
+                            {"message": "exception in RSGI request", "exception": exc}
+                        )
+                        continue
                 if _EAGER:
                     # 就地跑到第一次挂起：整条链路的同步段（scope / Request /
                     # 路由 / 处理器前半段）当场做完，不再排一次就绪队列。
