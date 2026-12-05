@@ -7,6 +7,7 @@ from asyncio.tasks import (
 from functools import partial
 
 from ._pboot import CallbackScheduler as _BaseCBScheduler
+from ._pboot import RSGIFastQueue as _FastQueue
 
 
 def _future_watcher_wrapper(inner):
@@ -77,7 +78,41 @@ def _new_cbscheduler(loop, cb, impl_asyncio=False):
         _cls, _task = _CBSchedulerAIO, None
     else:
         _cls, _task = _CBScheduler, _CBSchedulerTask()
-    return _cls(loop, cb, _task, partial(_aio_taskenter, loop), partial(_aio_taskleave, loop))
+    sched = _cls(loop, cb, _task, partial(_aio_taskenter, loop), partial(_aio_taskleave, loop))
+    _attach_fast_queue(loop, cb)
+    return sched
+
+
+def _attach_fast_queue(loop, cb):
+    """让 RSGI 请求绕过 spawn_blocking + call_soon_threadsafe。
+
+    reactor 线程只把请求塞进队列、往 socketpair 写 1 字节（完全不碰 GIL）；事件循环
+    在自己的 reader 回调里一次取走整批、建好 watcher 再逐个 ``create_task``。一个
+    进程只挂一条通道，多事件循环的进程里第二个循环会拿到 -1，自动退回默认路径。
+    """
+    try:
+        fd = _FastQueue.init()
+    except Exception:
+        return
+    if fd is None or fd < 0:
+        return
+
+    def _drain():
+        try:
+            watchers = _FastQueue.take_all()
+        except Exception:
+            return
+        for watcher in watchers:
+            try:
+                task = loop.create_task(cb(watcher))
+            except Exception:
+                continue
+            watcher.taskref(task)
+
+    try:
+        loop.add_reader(fd, _drain)
+    except Exception:
+        _FastQueue.disable()
 
 
 def _cbsched_schedule(loop, ctx, run, cb):

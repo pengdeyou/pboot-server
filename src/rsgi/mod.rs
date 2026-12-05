@@ -1,10 +1,11 @@
 use pyo3::prelude::*;
 
-mod callbacks;
+pub(crate) mod callbacks;
 pub(crate) mod conversion;
 mod errors;
 mod http;
 pub(crate) mod io;
+pub(crate) mod queue;
 pub(crate) mod serve;
 mod types;
 
@@ -18,6 +19,7 @@ pub(crate) fn init_pymodule(py: Python, module: &Bound<PyModule>) -> PyResult<()
     module.add_class::<types::RSGIHeaders>()?;
     module.add_class::<types::RSGIHTTPScope>()?;
     module.add_class::<types::RSGIWebsocketScope>()?;
+    queue::init_pymodule(module)?;
 
     Ok(())
 }

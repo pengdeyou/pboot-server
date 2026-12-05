@@ -125,11 +125,16 @@ pub(crate) fn call_http(
     let disconnect_guard = Arc::new(SetOnce::new());
     let protocol = HTTPProtocol::new(rt.clone(), disconnect_guard.clone(), tx, body);
 
-    rt.spawn_blocking(move |py| {
-        if let Ok(watcher) = CallbackWatcherHTTP::new(py, protocol, scope) {
-            cb.get().schedule(py, watcher);
-        }
-    });
+    if let Some(queue) = super::queue::handle() {
+        // 快速通道：reactor 线程只入队 + 写 1 字节，完全不碰 GIL。
+        queue.push(super::queue::FastPending::Http(protocol, scope));
+    } else {
+        rt.spawn_blocking(move |py| {
+            if let Ok(watcher) = CallbackWatcherHTTP::new(py, protocol, scope) {
+                cb.get().schedule(py, watcher);
+            }
+        });
+    }
 
     GuardedReceiver::new(rx, disconnect_guard)
 }
@@ -146,11 +151,15 @@ pub(crate) fn call_ws(
     let (tx, rx) = oneshot::channel();
     let protocol = WebsocketProtocol::new(rt.clone(), tx, ws, upgrade, disconnect_guard);
 
-    rt.spawn_blocking(move |py| {
-        if let Ok(watcher) = CallbackWatcherWebsocket::new(py, protocol, scope) {
-            cb.get().schedule(py, watcher);
-        }
-    });
+    if let Some(queue) = super::queue::handle() {
+        queue.push(super::queue::FastPending::Ws(protocol, scope));
+    } else {
+        rt.spawn_blocking(move |py| {
+            if let Ok(watcher) = CallbackWatcherWebsocket::new(py, protocol, scope) {
+                cb.get().schedule(py, watcher);
+            }
+        });
+    }
 
     rx
 }
