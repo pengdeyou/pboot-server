@@ -146,9 +146,14 @@ Two more entry points exist for frameworks that want to stay off the boundary:
 ASGI scope dict in one call (instead of a dozen getters plus two address
 strings split apart in Python), and `HTTPProtocol.response_json_b(status,
 content_type, body)` writes a response whose `content-length` the server derives
-from the body, so no header list has to cross the boundary at all. Both are
-opt-in from the framework side (`pboot_web` uses them by default, with
-`PBOOT_RSGI_SCOPE=py` and `PBOOT_RSGI_JSON=0` to go back).
+from the body, so no header list has to cross the boundary at all. There is a
+final shortcut on top: `HTTPProtocol.response_json(status, body)` takes the body
+alone, using a static `content-type` value and deriving `content-length` in Rust,
+so the framework does not even build the two header tuples. On `/json` that is
+worth another +4.6% to +11.7% rps across three alternating rounds, with
+per-request CPU down ~5%. All of these are opt-in from the framework side
+(`pboot_web` uses them by default, with `PBOOT_RSGI_SCOPE=py`,
+`PBOOT_RSGI_JSON=0` and `PBOOT_RSGI_JSONP=0` to go back).
 
 ### WSGI
 
