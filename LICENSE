@@ -26,3 +26,11 @@ PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
 LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
 NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---
+
+pboot is a fork of Granian (https://github.com/emmett-framework/granian),
+Copyright (c) Giovanni Barillari, distributed under the same BSD-3-Clause
+license. The fork renames the distribution, the import package and the CLI to
+`pboot`; the protocol implementations (RSGI, ASGI, WSGI) and the Rust server
+are unchanged apart from that renaming.

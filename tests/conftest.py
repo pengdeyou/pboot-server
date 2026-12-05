@@ -8,11 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from granian import Granian
+from pboot import Pboot
 
 
 def _serve(**kwargs):
-    server = Granian(f'tests.apps.{kwargs["interface"]}:app', **kwargs)
+    server = Pboot(f'tests.apps.{kwargs["interface"]}:app', **kwargs)
     server.serve()
 
 

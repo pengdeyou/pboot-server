@@ -1,6 +1,6 @@
 import os
 
-from granian._granian import ProcInfoCollector
+from pboot._pboot import ProcInfoCollector
 
 
 def test_procinfo_collector():

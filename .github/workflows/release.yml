@@ -149,7 +149,7 @@ jobs:
     needs: [ sdist, wheels ]
     environment:
       name: pypi
-      url: https://pypi.org/p/granian
+      url: https://pypi.org/p/pboot
     permissions:
       id-token: write
 

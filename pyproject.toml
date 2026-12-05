@@ -1,7 +1,8 @@
 [project]
-name = 'granian'
+name = 'pboot'
 authors = [
-    { name = 'Giovanni Barillari', email = 'g@baro.dev' }
+    { name = 'Giovanni Barillari', email = 'g@baro.dev' },
+    { name = 'pboot-org' },
 ]
 classifiers = [
     'Development Status :: 5 - Production/Stable',
@@ -58,12 +59,11 @@ winloop = [
     'winloop>=0.2.2; sys_platform == "win32" and platform_python_implementation == "CPython"',
 ]
 
-all = ['granian[dotenv,pname,reload]']
+all = ['pboot[dotenv,pname,reload]']
 
 [project.urls]
-Homepage = 'https://github.com/emmett-framework/granian'
-Funding = 'https://github.com/sponsors/gi0baro'
-Source = 'https://github.com/emmett-framework/granian'
+Homepage = 'https://gitee.com/pboot-org/pboot-server'
+Source = 'https://gitee.com/pboot-org/pboot-server'
 
 [dependency-groups]
 build = [
@@ -87,14 +87,14 @@ all = [
 ]
 
 [project.scripts]
-granian = 'granian:cli.entrypoint'
+pboot = 'pboot:cli.entrypoint'
 
 [build-system]
 requires = ['maturin>=1.14.0,<2']
 build-backend = 'maturin'
 
 [tool.maturin]
-module-name = 'granian._granian'
+module-name = 'pboot._pboot'
 bindings = 'pyo3'
 
 [tool.ruff]
@@ -130,10 +130,10 @@ quote-style = 'single'
 [tool.ruff.isort]
 combine-as-imports = true
 lines-after-imports = 2
-known-first-party = ['granian', 'tests']
+known-first-party = ['pboot', 'tests']
 
 [tool.ruff.per-file-ignores]
-'granian/_granian.pyi' = ['I001']
+'pboot/_pboot.pyi' = ['I001']
 'tests/**' = ['B018', 'S110', 'S501']
 
 [tool.pytest.ini_options]

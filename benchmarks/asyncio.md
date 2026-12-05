@@ -1,4 +1,4 @@
-# Granian benchmarks
+# Pboot benchmarks
 
 
 
@@ -6,7 +6,7 @@
 
 Run at: Wed 05 Aug 2026, 17:39    
 Environment: AMD Ryzen 7 5700X @ Gentoo Linux 6.18.41 (CPUs: 16)    
-Granian version: 2.8.1
+Pboot version: 2.8.1
 
 Same methodology of the main benchmarks applies.
 
@@ -31,7 +31,7 @@ Comparison between different AsyncIO event loops on async protocols.
 
 ### Task implementation
 
-Comparison between Granian Rust AsyncIO task implementation and stdlib one on ASGI protocol.
+Comparison between Pboot Rust AsyncIO task implementation and stdlib one on ASGI protocol.
 
 | Python version | Request | Total requests | RPS | avg latency | max latency |
 | --- | --- | --- | --- | --- | --- |

@@ -9,7 +9,7 @@ pub(crate) type HTTPRequest = hyper::Request<hyper::body::Incoming>;
 pub(crate) type HTTPResponseBody = http_body_util::combinators::BoxBody<Bytes, anyhow::Error>;
 pub(crate) type HTTPResponse = hyper::Response<HTTPResponseBody>;
 
-pub(crate) const HV_SERVER: HeaderValue = HeaderValue::from_static("granian");
+pub(crate) const HV_SERVER: HeaderValue = HeaderValue::from_static("pboot");
 
 #[derive(Clone)]
 pub(crate) enum HTTPProto {

@@ -34,18 +34,18 @@ const BUILD_GIL: bool = true;
 #[cfg(Py_GIL_DISABLED)]
 const BUILD_GIL: bool = false;
 
-pub fn get_granian_version() -> &'static str {
-    static GRANIAN_VERSION: OnceLock<String> = OnceLock::new();
+pub fn get_pboot_version() -> &'static str {
+    static PBOOT_VERSION: OnceLock<String> = OnceLock::new();
 
-    GRANIAN_VERSION.get_or_init(|| {
+    PBOOT_VERSION.get_or_init(|| {
         let version = env!("CARGO_PKG_VERSION");
         version.replace("-alpha", "a").replace("-beta", "b")
     })
 }
 
 #[pymodule(gil_used = false)]
-fn _granian(py: Python, module: &Bound<PyModule>) -> PyResult<()> {
-    module.add("__version__", get_granian_version())?;
+fn _pboot(py: Python, module: &Bound<PyModule>) -> PyResult<()> {
+    module.add("__version__", get_pboot_version())?;
     module.add("BUILD_GIL", BUILD_GIL)?;
     module.add_class::<callbacks::CallbackScheduler>()?;
     asgi::init_pymodule(module)?;

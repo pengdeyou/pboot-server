@@ -1,15 +1,15 @@
-# Granian benchmarks
+# Pboot benchmarks
 
 
 
 Run at: Wed 05 Aug 2026, 16:42    
 Environment: AMD Ryzen 7 5700X @ Gentoo Linux 6.18.41 (CPUs: 16)    
 Python version: 3.13    
-Granian version: 2.8.1
+Pboot version: 2.8.1
 
 ### Methodology
 
-Unless otherwise specified in the specific benchmark section, Granian is run:
+Unless otherwise specified in the specific benchmark section, Pboot is run:
 
 - Using default configuration, thus:
   - 1 worker
@@ -35,7 +35,7 @@ RSGI plain text response comparison using protocol `response_str` and `response_
 
 ## Interfaces
 
-Comparison between Granian application protocols using plain text responses.
+Comparison between Pboot application protocols using plain text responses.
 
 The 1KB GET and POST tests are run with `--blocking-threads 1`.
 
@@ -54,7 +54,7 @@ The 1KB GET and POST tests are run with `--blocking-threads 1`.
 
 ## HTTP/2
 
-Comparison between Granian HTTP versions on RSGI using plain text responses.
+Comparison between Pboot HTTP versions on RSGI using plain text responses.
 
 All tests are run with `--runtime-threads 2`.
 HTTP/2 tests are run with `--http 2`.
@@ -69,7 +69,7 @@ HTTP/2 tests are run with `--http 2`.
 
 ## File responses
 
-Comparison between Granian application protocols using ~50KB JPEG image.    
+Comparison between Pboot application protocols using ~50KB JPEG image.    
 WSGI is not part of the benchmark since the protocol doesn't implement anything different from returning the file's contents directly.
 
 Tests are run with `--runtime-blocking-threads 1`.

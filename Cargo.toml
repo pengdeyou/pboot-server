@@ -1,16 +1,16 @@
 [package]
-name = "granian"
-version = "2.8.10"
-description = "A Rust HTTP server for Python applications"
-authors = ["Giovanni Barillari <g@baro.dev>"]
+name = "pboot"
+version = "7.0.0"
+description = "A Rust HTTP/1-2 and WebSocket server for Python applications, speaking RSGI, ASGI and WSGI"
+authors = ["Giovanni Barillari <g@baro.dev>", "pboot-org"]
 license = "BSD-3-Clause"
 edition = "2024"
 
-keywords = ["web", "asyncio"]
+keywords = ["web", "asyncio", "rsgi", "asgi", "server"]
 
 readme = "README.md"
-homepage = "https://github.com/emmett-framework/granian"
-repository = "https://github.com/emmett-framework/granian"
+homepage = "https://gitee.com/pboot-org/pboot-server"
+repository = "https://gitee.com/pboot-org/pboot-server"
 
 include = [
     "/Cargo.toml",
@@ -19,7 +19,7 @@ include = [
     "/LICENSE",
     "/README.md",
     "/src",
-    "/granian",
+    "/pboot",
     "/tests",
     "!__pycache__",
     "!tests/.pytest_cache",
@@ -27,7 +27,7 @@ include = [
 ]
 
 [lib]
-name = "_granian"
+name = "_pboot"
 crate-type = ["cdylib"]
 
 [dependencies]

@@ -1,4 +1,4 @@
-# Granian benchmarks
+# Pboot benchmarks
 
 
 
@@ -6,9 +6,9 @@
 
 Run at: Wed 05 Aug 2026, 17:19    
 Environment: AMD Ryzen 7 5700X @ Gentoo Linux 6.18.41 (CPUs: 16)    
-Granian version: 2.8.1    
+Pboot version: 2.8.1    
 
-Comparison between different Python versions of Granian application protocols using 4bytes plain text response.    
+Comparison between different Python versions of Pboot application protocols using 4bytes plain text response.    
 Bytes and string response are reported for every protocol just to report the difference with RSGI protocol.    
 ASGI and WSGI responses are always returned as bytes by the application.    
 The "echo" request is a 4bytes POST request responding with the same body.

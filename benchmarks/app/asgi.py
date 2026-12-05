@@ -104,11 +104,11 @@ async def async_app(scope, receive, send):
     return await handler(scope, receive, send)
 
 
-def granian(wrk, thr):
-    from granian import Granian
+def pboot(wrk, thr):
+    from pboot import Pboot
 
-    Granian('asgi:app', workers=int(wrk), threads=int(thr), interface='asgi').serve()
+    Pboot('asgi:app', workers=int(wrk), threads=int(thr), interface='asgi').serve()
 
 
 if __name__ == '__main__':
-    granian(sys.argv[1], sys.argv[2])
+    pboot(sys.argv[1], sys.argv[2])

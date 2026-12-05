@@ -1,4 +1,4 @@
-# Granian benchmarks
+# Pboot benchmarks
 
 
 
@@ -7,7 +7,7 @@
 Run at: Wed 05 Aug 2026, 17:48    
 Environment: AMD Ryzen 7 5700X @ Gentoo Linux 6.18.41 (CPUs: 16)    
 Python version: 3.13    
-Granian version: 2.8.1    
+Pboot version: 2.8.1    
 
 Same methodology of the main benchmarks applies.
 

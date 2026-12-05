@@ -3,8 +3,8 @@ import asyncio
 import httpx
 import pytest
 
-from granian._granian import BUILD_GIL
-from granian.server.embed import Server as EmbeddedGranian
+from pboot._pboot import BUILD_GIL
+from pboot.server.embed import Server as EmbeddedPboot
 
 
 async def app(scope, protocol):
@@ -18,7 +18,7 @@ def loop():
 
 @pytest.fixture(scope='function')
 def embed_server(server_port):
-    return EmbeddedGranian(app, port=server_port)
+    return EmbeddedPboot(app, port=server_port)
 
 
 @pytest.mark.skipif(not BUILD_GIL, reason='free-threaded Python')

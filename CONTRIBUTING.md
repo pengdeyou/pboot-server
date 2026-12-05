@@ -1,10 +1,10 @@
-# How to contribute to Granian
+# How to contribute to Pboot
 
-Thank you for considering contributing to Granian!
+Thank you for considering contributing to Pboot!
 
 ## Support questions
 
-Please don't use issues for this. Issues are the designed tool to address bugs and feature requests in Granian itself. Use our [Github Discussions](https://github.com/emmett-framework/granian/discussions) section for questions about using Granian or issues with your own code.
+Please don't use issues for this. Issues are the designed tool to address bugs and feature requests in Pboot itself. Use our [Github Discussions](https://gitee.com/pboot-org/pboot-server/discussions) section for questions about using Pboot or issues with your own code.
 
 ## Reporting issues
 
@@ -13,7 +13,7 @@ Include the following information in your post:
 - Describe what you expected to happen.
 - If possible, include a [minimal reproducible example](https://stackoverflow.com/help/minimal-reproducible-example) to help us identify the issue. This also helps check that the issue is not with your own code.
 - Describe what actually happened. Include the full traceback or dump if there was an exception or panic.
-- List your Python and Granian versions, also including, if possible, the OS used and the CPU architecture, and, on async protocols, the `asyncio` loop implementation used. If possible, check if this issue is already fixed in the latest releases or the latest code in the repository.
+- List your Python and Pboot versions, also including, if possible, the OS used and the CPU architecture, and, on async protocols, the `asyncio` loop implementation used. If possible, check if this issue is already fixed in the latest releases or the latest code in the repository.
 
 ## Submitting patches
 
@@ -34,15 +34,15 @@ Include the following in your patch:
       $ git config --global user.name 'your name'
       $ git config --global user.email 'your email'
 
-- Fork Granian to your GitHub account by clicking the [Fork](https://github.com/emmett-framework/granian/fork) button.
+- Fork Pboot to your GitHub account by clicking the [Fork](https://gitee.com/pboot-org/pboot-server/fork) button.
 - Clone your fork locally, replacing `your-username` in the command below with your actual username.
 
-      $ git clone https://github.com/your-username/granian
-      $ cd granian
+      $ git clone https://github.com/your-username/pboot
+      $ cd pboot
 
 - Make sure you have the latest stable version of Rust language installed.
 - Make sure you have an updated version of [uv](https://github.com/astral-sh/uv).
-- Init the environment and build Granian.
+- Init the environment and build Pboot.
 
       $ make build-dev
 
