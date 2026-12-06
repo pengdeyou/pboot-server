@@ -156,6 +156,15 @@ pub(crate) fn call_http(
     let disconnect_guard = Arc::new(SetOnce::new());
     let protocol = HTTPProtocol::new(rt.clone(), disconnect_guard.clone(), body, tx);
 
+    if let Some(queue) = super::queue::handle() {
+        // 快速通道：reactor 线程只入队、写 1 字节，不碰 GIL；scope 和 watcher 交给
+        // 事件循环在 drain 回调里批量建。
+        queue.push(super::queue::Pending::new(
+            protocol, req, server_addr, client_addr, scheme,
+        ));
+        return GuardedReceiver::new(rx, disconnect_guard);
+    }
+
     rt.spawn_blocking(move |py| {
         if let Ok(scope) = build_scope_http(py, req, server_addr, client_addr, scheme)
             && let Ok(watcher) = CallbackWatcherHTTP::new(py, protocol, scope)

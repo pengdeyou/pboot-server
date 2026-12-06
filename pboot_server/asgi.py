@@ -1,4 +1,5 @@
 import asyncio
+import os
 import time
 from functools import wraps
 
@@ -105,11 +106,39 @@ class LifespanProtocol:
         handler(self, message)
 
 
+# 协议类型 -> 是否支持一次性写完整条响应。探测只做一次。
+_FAST_SEND: dict[type, bool] = {}
+
+# 留一个关掉捷径的开关，方便 A/B 对照。
+_FAST_SEND_ENABLED = os.environ.get('PBOOT_ASGI_FAST_RESPONSE', '').lower() not in {'0', 'off', 'no', 'false'}
+
+
+def _attach_fast_send(scope, proto):
+    """把「一次调用写完整条响应」的捷径挂到 ``scope["extensions"]`` 上。
+
+    不能挂在 ``send`` 上：ASGI 中间件会把 ``send`` 包一层闭包，属性传不到框架
+    手里。scope 是同一个字典，框架在路由里直接读这个键；读不到就用标准的两条
+    消息路径，换别的服务器也不受影响。
+    """
+    cls = type(proto)
+    fast = _FAST_SEND.get(cls)
+    if fast is None:
+        fast = _FAST_SEND[cls] = hasattr(proto, 'fast_response')
+    if not fast or not _FAST_SEND_ENABLED:
+        return
+    extensions = scope.get('extensions')
+    if extensions is None:
+        scope['extensions'] = {'pboot.fast_response': proto.fast_response}
+    else:
+        extensions['pboot.fast_response'] = proto.fast_response
+
+
 def _callback_wrapper(callback, scope_opts, state, access_log_fmt=None):
     root_url_path = scope_opts.get('url_path_prefix') or ''
 
     def _runner(scope, proto):
         scope.update(root_path=root_url_path, state=state.copy())
+        _attach_fast_send(scope, proto)
         return callback(scope, proto.receive, proto.send)
 
     async def _http_logger(scope, proto):

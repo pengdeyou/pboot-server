@@ -10,6 +10,7 @@ import types
 from functools import partial
 
 from ._pboot import CallbackScheduler as _BaseCBScheduler
+from ._pboot import ASGIFastQueue as _ASGIQueue
 from ._pboot import RSGIFastQueue as _FastQueue
 
 
@@ -82,7 +83,10 @@ def _new_cbscheduler(loop, cb, impl_asyncio=False):
     else:
         _cls, _task = _CBScheduler, _CBSchedulerTask()
     sched = _cls(loop, cb, _task, partial(_aio_taskenter, loop), partial(_aio_taskleave, loop))
-    _attach_fast_queue(loop, cb)
+    if impl_asyncio:
+        _attach_asgi_fast_queue(loop, cb)
+    else:
+        _attach_fast_queue(loop, cb)
     return sched
 
 
@@ -153,6 +157,48 @@ def _attach_fast_queue(loop, cb):
         loop.add_reader(fd, _drain)
     except Exception:
         _FastQueue.disable()
+
+
+def _attach_asgi_fast_queue(loop, cb):
+    """让 ASGI 请求绕过 spawn_blocking + call_soon_threadsafe。
+
+    reactor 线程只入队、写 1 字节，完全不动 GIL；事件循环在自己的 reader 回调里
+    一次取走整批，建好 scope/watcher 再逐个交给事件循环。高并发下这省掉的是每个
+    请求一次「blocking 线程抢 GIL -> 事件循环再抢回来」的往返。
+    """
+    try:
+        fd = _ASGIQueue.init()
+    except Exception:
+        return
+    if fd is None or fd < 0:
+        return
+    if os.environ.get("PBOOT_ASGI_DEBUG") == "1":
+        print("ASGI fast queue fd=%d" % fd, flush=True)
+
+    create_task = loop.create_task
+    eager = _EAGER
+
+    def _drain():
+        try:
+            watchers = _ASGIQueue.take_all()
+        except Exception:
+            return
+        for watcher in watchers:
+            try:
+                coro = cb(watcher)
+                if eager:
+                    # 就地跑到第一次挂起：整条链路的同步段当场做完。
+                    task = _Task(coro, loop=loop, eager_start=True)
+                else:
+                    task = create_task(coro)
+            except Exception:
+                continue
+            watcher.taskref(task)
+
+    try:
+        loop.add_reader(fd, _drain)
+    except Exception:
+        _ASGIQueue.disable()
 
 
 def _cbsched_schedule(loop, ctx, run, cb):

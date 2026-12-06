@@ -5,7 +5,7 @@ use hyper::{
     Response, StatusCode, body,
     header::{HeaderMap, HeaderName, HeaderValue, SERVER as HK_SERVER},
 };
-use pyo3::{prelude::*, pybacked::PyBackedBytes, types::PyDict};
+use pyo3::{prelude::*, pybacked::PyBackedBytes, types::{PyBytes, PyDict}};
 use std::{
     borrow::Cow,
     pin::Pin,
@@ -254,6 +254,53 @@ impl ASGIHTTPProtocol {
                 }
             }
         })
+    }
+
+    /// 一次调用直接把「状态 + 头 + 完整 body」写成一帧响应。
+    ///
+    /// 走普通 ASGI 协议时，非流式响应需要两条消息：``http.response.start``
+    /// 和 ``http.response.body``，每条都要在 Python 侧建字典、在 Rust 侧
+    /// 重新解析一遍（``adapt_message_type`` 建 HeaderMap 也是两次分配的活）。
+    /// 框架自己知道「这条响应不会被中间件再改写」，于是走这个捷径：只解析
+    /// 一次头，body 直接进 hyper，省掉两条消息字典和两次 await。
+    #[pyo3(signature = (status, headers, body))]
+    fn fast_response(
+        &self,
+        status: u16,
+        headers: Vec<(PyBackedBytes, PyBackedBytes)>,
+        body: &Bound<'_, PyBytes>,
+    ) -> PyResult<()> {
+        if self
+            .response_started
+            .compare_exchange(false, true, atomic::Ordering::Relaxed, atomic::Ordering::Relaxed)
+            .is_err()
+        {
+            return Err(pyo3::exceptions::PyRuntimeError::new_err("Response already started"));
+        }
+
+        let mut header_map = HeaderMap::with_capacity(headers.len());
+        for (name, value) in headers.into_iter() {
+            let name = HeaderName::from_bytes(&name).map_err(|err| {
+                pyo3::exceptions::PyValueError::new_err(format!("invalid header name: {err}"))
+            })?;
+            let value = HeaderValue::from_bytes(&value).map_err(|err| {
+                pyo3::exceptions::PyValueError::new_err(format!("invalid header value: {err}"))
+            })?;
+            header_map.append(name, value);
+        }
+
+        // 和标准路径保持一致：应用没给 server 头就补上。
+        header_map.entry(HK_SERVER).or_insert(HV_SERVER);
+
+        self.send_response(
+            status,
+            header_map,
+            http_body_util::Full::new(body::Bytes::copy_from_slice(body.as_bytes()))
+                .map_err(std::convert::Into::into)
+                .boxed(),
+        );
+        _ = self.flow_tx_waiter.set(());
+        Ok(())
     }
 
     fn send<'p>(&self, py: Python<'p>, data: &Bound<'p, PyDict>) -> PyResult<Bound<'p, PyAny>> {
