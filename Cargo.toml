@@ -1,0 +1,86 @@
+[package]
+name = "pboot-server"
+version = "7.0.0"
+description = "A Rust HTTP/1-2 and WebSocket server for Python applications, speaking RSGI, ASGI and WSGI"
+authors = ["Giovanni Barillari <g@baro.dev>", "pboot-org"]
+license = "BSD-3-Clause"
+edition = "2024"
+
+keywords = ["web", "asyncio", "rsgi", "asgi", "server"]
+
+readme = "README.md"
+homepage = "https://github.com/pengdeyou/pboot-server"
+repository = "https://github.com/pengdeyou/pboot-server"
+
+include = [
+    "/Cargo.toml",
+    "/pyproject.toml",
+    "/build.rs",
+    "/LICENSE",
+    "/README.md",
+    "/src",
+    "/pboot.server",
+    "/tests",
+    "!__pycache__",
+    "!tests/.pytest_cache",
+    "!*.so",
+]
+
+[lib]
+name = "_pboot"
+crate-type = ["cdylib"]
+
+[dependencies]
+anyhow = "=1.0"
+bytes = "1.11"
+ciborium = "=0.2"
+crossbeam-channel = "0.5"
+encoding_rs = "=0.8"
+futures = "=0.3"
+futures-util = { version = "=0.3", default-features = false }
+http-body-util = { version = "=0.1" }
+hyper = { version = "=1.13", features = ["http1", "http2", "server"] }
+hyper-util = { version = "=0.1", features = ["server-auto", "tokio"] }
+interprocess = { version = "=2.3", git = "https://github.com/kotauskas/interprocess.git", rev = "44351c4fe88c72ead4f3b0b762c4cf45beb90841", features = ["tokio"] }
+itertools = "0.15"
+libc = "=0.2"
+log = "0.4"
+mimalloc = { version = "0.1.49", default-features = false, features = ["local_dynamic_tls"], optional = true }
+mime_guess = "=2.0"
+pem = "=3.0"
+percent-encoding = "=2.3"
+pin-project-lite = "=0.2"
+pkcs8 = { version = "=0.11", features = ["encryption", "pkcs5"] }
+pyo3 = { version = "=0.30", features = ["anyhow", "bytes", "extension-module", "generate-import-lib"] }
+pyo3-log = { version = "=0.13", git = "https://github.com/gi0baro/pyo3-log.git", branch = "relaxed-pyo3-pin" }
+rustls-pemfile = "2.2"
+serde = { version = "1.0.228", features = ["derive"] }
+socket2 = { version = "=0.6", features = ["all"] }
+sysinfo = "=0.40"
+tikv-jemallocator = { version = "=0.7", default-features = false, features = ["disable_initial_exec_tls"], optional = true }
+tls-listener = { version = "=0.11", git = "https://github.com/gi0baro/tls-listener.git", branch = "0.11.x", features = ["rustls-ring", "rustls-tls12"] }
+tokio = { version = "1.51", features = ["full"] }
+tokio-stream = "0.1"
+tokio-tungstenite = "=0.30"
+tokio-util = { version = "0.7", features = ["codec", "rt"] }
+
+[build-dependencies]
+pyo3-build-config = "=0.30"
+
+[features]
+jemalloc = ["dep:tikv-jemallocator"]
+mimalloc = ["dep:mimalloc"]
+
+[profile.release]
+lto = "fat"
+panic = "abort"
+strip = true
+
+[profile.unstripped]
+inherits = "release"
+strip = "debuginfo"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = false
