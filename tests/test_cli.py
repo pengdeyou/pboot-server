@@ -3,7 +3,7 @@ import os
 import click
 import pytest
 
-from pboot.cli import Duration, _resolve_workers
+from pboot_server.cli import Duration, _resolve_workers
 
 
 @pytest.mark.parametrize(

@@ -3,8 +3,8 @@ import asyncio
 import httpx
 import pytest
 
-from pboot._pboot import BUILD_GIL
-from pboot.server.embed import Server as EmbeddedPboot
+from pboot_server._pboot import BUILD_GIL
+from pboot_server.server.embed import Server as EmbeddedPboot
 
 
 async def app(scope, protocol):

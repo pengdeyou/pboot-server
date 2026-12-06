@@ -71,7 +71,7 @@ class WorkerProcess(AbstractWorker):
             *args,
             **kwargs,
         ):
-            from pboot._loops import loops
+            from pboot_server._loops import loops
 
             if process_name:
                 setproctitle.setproctitle(f'{process_name} worker-{worker_id}')
@@ -137,7 +137,7 @@ class MPServer(AbstractServer[WorkerProcess]):
         scope_opts: dict[str, Any],
         metrics: Any,
     ):
-        from pboot._signals import set_loop_signals
+        from pboot_server._signals import set_loop_signals
 
         wcallback = _future_watcher_wrapper(_asgi_call_wrap(callback, scope_opts, {}, log_access_fmt))
         shutdown_event = set_loop_signals(loop)
@@ -201,7 +201,7 @@ class MPServer(AbstractServer[WorkerProcess]):
         scope_opts: dict[str, Any],
         metrics: Any,
     ):
-        from pboot._signals import set_loop_signals
+        from pboot_server._signals import set_loop_signals
 
         lifespan_handler = LifespanProtocol(callback)
         wcallback = _future_watcher_wrapper(
@@ -274,7 +274,7 @@ class MPServer(AbstractServer[WorkerProcess]):
         scope_opts: dict[str, Any],
         metrics: Any,
     ):
-        from pboot._signals import set_loop_signals
+        from pboot_server._signals import set_loop_signals
 
         callback, callback_init, callback_del = _rsgi_cbs_from_target(callback)
         wcallback = _future_watcher_wrapper(_rsgi_call_wrap(callback, log_access_fmt))
@@ -342,7 +342,7 @@ class MPServer(AbstractServer[WorkerProcess]):
         scope_opts: dict[str, Any],
         metrics: Any,
     ):
-        from pboot._signals import set_sync_signals
+        from pboot_server._signals import set_sync_signals
 
         wcallback = _wsgi_call_wrap(callback, scope_opts, log_access_fmt)
         shutdown_event = set_sync_signals()

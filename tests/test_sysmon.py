@@ -1,6 +1,6 @@
 import os
 
-from pboot._pboot import ProcInfoCollector
+from pboot_server._pboot import ProcInfoCollector
 
 
 def test_procinfo_collector():

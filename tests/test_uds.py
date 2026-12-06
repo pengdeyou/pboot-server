@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from pboot import Pboot
+from pboot_server import Pboot
 
 
 IS_WIN = sys.platform == 'win32'
@@ -28,7 +28,7 @@ async def _server(
     certs_path = Path.cwd() / 'tests' / 'fixtures' / 'tls'
     kwargs = {
         'interface': interface,
-        'uds': Path('pboot.sock'),
+        'uds': Path('pboot_server.sock'),
         'loop': 'asyncio',
         'blocking_threads': 1,
         'runtime_mode': runtime_mode,
@@ -83,7 +83,7 @@ def server_tls(request):
 
 @pytest.fixture(scope='function')
 def http_client():
-    transport = httpx.HTTPTransport(uds='pboot.sock', verify=False)
+    transport = httpx.HTTPTransport(uds='pboot_server.sock', verify=False)
     return httpx.Client(transport=transport)
 
 
@@ -180,7 +180,7 @@ async def test_uds_default_file_permission(asgi_server, runtime_mode):
     os.umask(current_umask)
 
     async with asgi_server(runtime_mode, ws=False):
-        assert stat.S_IMODE(os.stat('pboot.sock').st_mode) == 0o777 - current_umask
+        assert stat.S_IMODE(os.stat('pboot_server.sock').st_mode) == 0o777 - current_umask
 
 
 @pytest.mark.asyncio
@@ -189,4 +189,4 @@ async def test_uds_default_file_permission(asgi_server, runtime_mode):
 @pytest.mark.parametrize('runtime_mode', ['mt', 'st'])
 async def test_uds_configurable_file_permission(asgi_server, runtime_mode):
     async with asgi_server(runtime_mode, ws=False, uds_permissions=0o666):
-        assert stat.S_IMODE(os.stat('pboot.sock').st_mode) == 0o666
+        assert stat.S_IMODE(os.stat('pboot_server.sock').st_mode) == 0o666

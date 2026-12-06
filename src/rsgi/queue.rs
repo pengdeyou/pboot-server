@@ -145,7 +145,7 @@ fn rsgi_fast_init() -> PyResult<RawFd> {
     Ok(fd)
 }
 
-#[pyclass(module = "pboot._pboot")]
+#[pyclass(module = "pboot_server._pboot")]
 pub(crate) struct RSGIFastQueue;
 
 #[pymethods]

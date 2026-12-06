@@ -91,7 +91,7 @@ def app(scope, proto):
 
 
 def pboot(wrk, thr):
-    from pboot import Pboot
+    from pboot_server import Pboot
 
     Pboot('rsgi:app', workers=int(wrk), threads=int(thr), interface='rsgi').serve()
 

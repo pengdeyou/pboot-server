@@ -1,6 +1,6 @@
 import asyncio
 
-from pboot.rsgi import WebsocketMessageType
+from pboot_server.rsgi import WebsocketMessageType
 
 
 clients = set()

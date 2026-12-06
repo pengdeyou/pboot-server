@@ -9,7 +9,7 @@ use std::{
 };
 use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, RefreshKind, System};
 
-#[pyclass(frozen, module = "pboot._pboot")]
+#[pyclass(frozen, module = "pboot_server._pboot")]
 struct ProcInfoCollector {
     sys: Arc<Mutex<System>>,
 }

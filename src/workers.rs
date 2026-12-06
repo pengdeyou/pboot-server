@@ -14,7 +14,7 @@ use super::tls::{
 };
 use super::wsgi::serve::WSGIWorker;
 
-#[pyclass(frozen, module = "pboot._pboot")]
+#[pyclass(frozen, module = "pboot_server._pboot")]
 pub(crate) struct WorkerSignal {
     pub rx: Mutex<Option<crossbeam_channel::Receiver<bool>>>,
     tx: crossbeam_channel::Sender<bool>,

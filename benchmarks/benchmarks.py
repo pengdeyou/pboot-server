@@ -400,9 +400,9 @@ def vs_ws():
 
 
 def _pboot_version():
-    import pboot
+    import pboot_server
 
-    return pboot.__version__
+    return pboot_server.__version__
 
 
 def run():
