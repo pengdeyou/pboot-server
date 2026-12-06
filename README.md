@@ -20,8 +20,8 @@ The Python API keeps the same shape as the project it forked from, with the
 names changed:
 
 ```python
-from pboot_server import Pboot
-from pboot_server.constants import Interfaces
+from pboot.server import Pboot
+from pboot.server.constants import Interfaces
 
 Pboot(target="app:app", interface=Interfaces.RSGI, port=8000).serve()
 ```
@@ -472,7 +472,7 @@ Despite being a Rust project, Pboot is a good Python citizen and uses the standa
 As many other web servers, Pboot uses two different loggers, specifically:
 
 - the `_pboot` logger for runtime messages
-- the `pboot_server.access` logger for access logs
+- the `pboot.server.access` logger for access logs
 
 ### Access log format
 
@@ -601,10 +601,10 @@ $ pboot \
 
 Since none of the supported applications protocols define a strategy for proxies' *forwarded headers*, Pboot doesn't provide any option to configure its behaviour around them.
 
-What Pboot provides instead, for contexts in which is being run behind a reverse proxy, are *wrappers* you can use on top of your application, in order to alter the request scope based on the headers forwarded by the proxy itself. You can find such wrappers in the `pboot_server.utils.proxies` module:
+What Pboot provides instead, for contexts in which is being run behind a reverse proxy, are *wrappers* you can use on top of your application, in order to alter the request scope based on the headers forwarded by the proxy itself. You can find such wrappers in the `pboot.server.utils.proxies` module:
 
 ```python
-from pboot_server.utils.proxies import wrap_asgi_with_proxy_headers, wrap_wsgi_with_proxy_headers
+from pboot.server.utils.proxies import wrap_asgi_with_proxy_headers, wrap_wsgi_with_proxy_headers
 
 async def my_asgi_app(scope, receive, send):
     ...
@@ -652,7 +652,7 @@ As soon as you run Pboot directly from Python instead of its CLI, you can custom
 
 ```python
 import asyncio
-from pboot_server import Pboot, loops
+from pboot.server import Pboot, loops
 
 @loops.register('auto')
 def build_loop():
@@ -674,7 +674,7 @@ Pboot provides hooks registration interfaces to run code during specific phases 
 The mentioned methods accept a callable with no arguments that will be invoked during the relevant lifecycle phases. You can register your hooks simply passing them to the relevant method:
 
 ```python
-from pboot_server import Pboot
+from pboot.server import Pboot
 
 def my_hook():
     print("hello from reload!")
@@ -694,7 +694,7 @@ For projects requiring advance lifecycle management, or implementing their own p
 To embed Pboot in your project, you can import the server from the relevant module:
 
 ```python
-from pboot_server.server.embed import Server
+from pboot.server.server.embed import Server
 
 server = Server(my_app, interface="asgi")
 

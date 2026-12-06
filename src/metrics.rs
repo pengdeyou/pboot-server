@@ -76,7 +76,7 @@ impl WorkerMetrics {
 
 pub(crate) type ArcWorkerMetrics = Arc<WorkerMetrics>;
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub(crate) struct MetricsAggregator {
     data_m: MainMetrics,
     data_w: Arc<Mutex<Vec<MetricsData>>>,
@@ -176,7 +176,7 @@ impl MetricsAggregator {
     }
 }
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub(crate) struct MetricsExporter {
     aggregator: Py<MetricsAggregator>,
 }

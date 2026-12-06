@@ -18,7 +18,7 @@ enum WSGIBodyBuffering {
     Size(usize),
 }
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub(crate) struct WSGIBody {
     rt: RuntimeRef,
     pub(super) inner: Arc<AsyncMutex<Option<http_body_util::BodyStream<body::Incoming>>>>,

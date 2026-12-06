@@ -105,7 +105,7 @@ async def async_app(scope, receive, send):
 
 
 def pboot(wrk, thr):
-    from pboot_server import Pboot
+    from pboot.server import Pboot
 
     Pboot('asgi:app', workers=int(wrk), threads=int(thr), interface='asgi').serve()
 

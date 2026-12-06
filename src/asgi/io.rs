@@ -81,7 +81,7 @@ impl ResponseBodyStream {
     }
 }
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub(crate) struct ASGIHTTPProtocol {
     rt: RuntimeRef,
     tx: Mutex<Option<oneshot::Sender<HTTPResponse>>>,
@@ -459,7 +459,7 @@ impl WebsocketDetachedTransport {
     }
 }
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub(crate) struct ASGIWebsocketProtocol {
     rt: RuntimeRef,
     tx: Mutex<Option<oneshot::Sender<WebsocketDetachedTransport>>>,

@@ -8,7 +8,7 @@ use crate::net::{ListenerSpec, SocketHolder};
 use crate::serve::gen_serve_match;
 use crate::workers::{WorkerConfig, WorkerSignal};
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub struct ASGIWorker {
     config: WorkerConfig,
 }

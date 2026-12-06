@@ -10,7 +10,7 @@ use crate::{
     workers::{WorkerConfig, WorkerSignal},
 };
 
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub struct WSGIWorker {
     config: WorkerConfig,
 }

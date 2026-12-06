@@ -48,7 +48,7 @@ impl SockAddr {
     }
 }
 
-#[pyclass(frozen, from_py_object, module = "pboot_server._pboot")]
+#[pyclass(frozen, from_py_object, module = "pboot.server._pboot")]
 #[derive(Clone)]
 pub struct ListenerSpec {
     inp: (String, u16, i32),
@@ -59,7 +59,7 @@ pub struct ListenerSpec {
 }
 
 #[cfg(unix)]
-#[pyclass(frozen, from_py_object, module = "pboot_server._pboot")]
+#[pyclass(frozen, from_py_object, module = "pboot.server._pboot")]
 #[derive(Clone)]
 pub struct UnixListenerSpec {
     inp: (String, i32),
@@ -192,7 +192,7 @@ impl UnixListenerSpec {
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "freebsd")))]
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub struct SocketHolder {
     socket: Option<Socket>,
     uds: bool,
@@ -275,7 +275,7 @@ impl SocketHolder {
 }
 
 #[cfg(any(target_os = "linux", target_os = "freebsd"))]
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub struct SocketHolder {
     socket: Option<Socket>,
     uds: bool,
@@ -360,7 +360,7 @@ impl SocketHolder {
 }
 
 #[cfg(windows)]
-#[pyclass(frozen, module = "pboot_server._pboot")]
+#[pyclass(frozen, module = "pboot.server._pboot")]
 pub struct SocketHolder {
     socket: TcpListener,
 }

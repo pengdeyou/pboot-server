@@ -155,7 +155,7 @@ fn asgi_fast_init() -> PyResult<RawFd> {
     Ok(fd)
 }
 
-#[pyclass(module = "pboot_server._pboot")]
+#[pyclass(module = "pboot.server._pboot")]
 pub(crate) struct ASGIFastQueue;
 
 #[pymethods]

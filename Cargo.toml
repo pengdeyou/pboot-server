@@ -19,7 +19,7 @@ include = [
     "/LICENSE",
     "/README.md",
     "/src",
-    "/pboot_server",
+    "/pboot.server",
     "/tests",
     "!__pycache__",
     "!tests/.pytest_cache",

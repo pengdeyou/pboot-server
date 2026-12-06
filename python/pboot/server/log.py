@@ -49,7 +49,7 @@ LOGGING_CONFIG = {
     },
     'loggers': {
         '_pboot': {'handlers': ['console'], 'level': 'INFO', 'propagate': False},
-        'pboot_server.access': {'handlers': ['access'], 'level': 'INFO', 'propagate': False},
+        'pboot.server.access': {'handlers': ['access'], 'level': 'INFO', 'propagate': False},
     },
 }
 
@@ -57,7 +57,7 @@ DEFAULT_ACCESSLOG_FMT = '[%(time)s] %(addr)s - "%(method)s %(path)s %(protocol)s
 
 # NOTE: to be consistent with the Rust module logger name
 logger = logging.getLogger('_pboot')
-access_logger = logging.getLogger('pboot_server.access')
+access_logger = logging.getLogger('pboot.server.access')
 
 
 def configure_logging(level: LogLevels, config: dict[str, Any] | None = None, enabled: bool = True):

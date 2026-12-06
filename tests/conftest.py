@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from pboot_server import Pboot
+from pboot.server import Pboot
 
 
 def _serve(**kwargs):
