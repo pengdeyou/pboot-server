@@ -8,10 +8,14 @@
 //! 写 1 字节（完全不碰 GIL），事件循环在 ``add_reader`` 回调里一次性取走整批、自己建
 //! watcher 再交给调度器。请求侧的 GIL 交接就没了；代价是每个进程只能有一个这样的事件
 //! 循环。
+//!
+//! 这条通道靠 unix socketpair + ``loop.add_reader``：Windows 上 asyncio 的 Proactor
+//! 循环没有 ``add_reader`` 语义，`init()` 直接返回 -1，请求全部走 spawn_blocking 默认路径。
 
 use pyo3::prelude::*;
+#[cfg(unix)]
 use std::{
-    os::fd::{AsRawFd, RawFd},
+    os::fd::AsRawFd,
     os::unix::net::UnixStream,
     sync::{
         Arc, Mutex, OnceLock,
@@ -30,6 +34,7 @@ pub(crate) enum Pending {
     Ws(WebsocketProtocol, WebsocketScope),
 }
 
+#[cfg(unix)]
 pub(crate) struct FastQueue {
     items: Mutex<Vec<Pending>>,
     writer: UnixStream,
@@ -41,8 +46,26 @@ pub(crate) struct FastQueue {
     waking: AtomicBool,
 }
 
+#[cfg(unix)]
 static QUEUE: OnceLock<Arc<FastQueue>> = OnceLock::new();
 
+/// 非 unix 平台没有这条通道：类型留空壳，`handle()` 永远返回 None。
+#[cfg(not(unix))]
+pub(crate) struct FastQueue;
+
+#[cfg(not(unix))]
+impl FastQueue {
+    #[inline]
+    pub(crate) fn push(&self, _item: Pending) {}
+}
+
+#[cfg(not(unix))]
+#[inline]
+pub(crate) fn handle() -> Option<&'static FastQueue> {
+    None
+}
+
+#[cfg(unix)]
 #[inline]
 pub(crate) fn handle() -> Option<&'static Arc<FastQueue>> {
     let queue = QUEUE.get()?;
@@ -53,6 +76,7 @@ pub(crate) fn handle() -> Option<&'static Arc<FastQueue>> {
     }
 }
 
+#[cfg(unix)]
 impl FastQueue {
     #[inline]
     pub(crate) fn push(&self, item: Pending) {
@@ -110,7 +134,8 @@ impl FastQueue {
 /// 建好队列并返回读端的 fd（交给 Python 侧 ``loop.add_reader``）。
 ///
 /// 返回 -1 表示这个进程不能使用快速通道，调用方应退回默认的 spawn_blocking 路径。
-fn rsgi_fast_init() -> PyResult<RawFd> {
+#[cfg(unix)]
+fn rsgi_fast_init() -> PyResult<i32> {
     if let Some(queue) = QUEUE.get() {
         // 同一个进程里出现第二个事件循环（mt 模式）：这条通道只属于第一个循环，
         // 继续用会把第二个循环的请求错投到第一个循环上。直接整条关掉，两个循环
@@ -145,6 +170,37 @@ fn rsgi_fast_init() -> PyResult<RawFd> {
     Ok(fd)
 }
 
+/// 「一次性把整批搬运完并建好 watcher」的实现，只在 unix 上存在。
+#[cfg(unix)]
+fn take_all_impl(py: Python) -> PyResult<Vec<Py<PyAny>>> {
+    let Some(queue) = QUEUE.get() else {
+        return Ok(Vec::new());
+    };
+    let items = queue.take_all();
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        // 单个请求出错不能连累同批里剩下的请求。
+        let watcher: PyResult<Py<PyAny>> = match item {
+            Pending::Http(proto, scope) => {
+                CallbackWatcherHTTP::new(py, proto, scope).map(|w| w.into_any())
+            }
+            Pending::Ws(proto, scope) => {
+                CallbackWatcherWebsocket::new(py, proto, scope).map(|w| w.into_any())
+            }
+        };
+        match watcher {
+            Ok(watcher) => out.push(watcher),
+            Err(err) => crate::utils::log_application_callable_exception(py, &err),
+        }
+    }
+    Ok(out)
+}
+
+#[cfg(not(unix))]
+fn take_all_impl(_py: Python) -> PyResult<Vec<Py<PyAny>>> {
+    Ok(Vec::new())
+}
+
 #[pyclass(module = "pboot.server._pboot")]
 pub(crate) struct RSGIFastQueue;
 
@@ -153,6 +209,7 @@ impl RSGIFastQueue {
     /// Python 侧注册 reader 失败时调用：关掉快速通道，后续请求回到 spawn_blocking。
     #[staticmethod]
     fn disable() {
+        #[cfg(unix)]
         if let Some(queue) = QUEUE.get() {
             queue.enabled.store(false, Ordering::Relaxed);
         }
@@ -160,34 +217,21 @@ impl RSGIFastQueue {
 
     /// 建好队列并返回读端 fd；-1 表示本进程不能使用快速通道。
     #[staticmethod]
-    fn init() -> PyResult<RawFd> {
-        rsgi_fast_init()
+    fn init() -> PyResult<i32> {
+        #[cfg(unix)]
+        {
+            rsgi_fast_init()
+        }
+        #[cfg(not(unix))]
+        {
+            Ok(-1)
+        }
     }
 
     /// 事件循环上的 drain 回调：一次取走整批，顺手把 watcher 对象建好。
     #[staticmethod]
     fn take_all(py: Python) -> PyResult<Vec<Py<PyAny>>> {
-        let Some(queue) = QUEUE.get() else {
-            return Ok(Vec::new());
-        };
-        let items = queue.take_all();
-        let mut out = Vec::with_capacity(items.len());
-        for item in items {
-            // 单个请求出错不能连累同批里剩下的请求。
-            let watcher: PyResult<Py<PyAny>> = match item {
-                Pending::Http(proto, scope) => {
-                    CallbackWatcherHTTP::new(py, proto, scope).map(|w| w.into_any())
-                }
-                Pending::Ws(proto, scope) => {
-                    CallbackWatcherWebsocket::new(py, proto, scope).map(|w| w.into_any())
-                }
-            };
-            match watcher {
-                Ok(watcher) => out.push(watcher),
-                Err(err) => crate::utils::log_application_callable_exception(py, &err),
-            }
-        }
-        Ok(out)
+        take_all_impl(py)
     }
 }
 

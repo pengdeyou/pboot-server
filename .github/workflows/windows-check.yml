@@ -1,0 +1,30 @@
+# Windows 编译体检：只构建、不发布。
+#
+# 目的：改 Rust 侧代码时能在几分钟内确认 Windows 目标还能编过，不必等整条
+# release 矩阵（15 个 job、约 40 分钟）。手动触发即可：
+#   gh workflow run windows-check.yml   或   POST /actions/workflows/windows-check.yml/dispatches
+name: windows-check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: build windows wheel
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pyo3/maturin-action@v1
+        with:
+          rust-toolchain: stable
+          target: x86_64
+          manylinux: auto
+          args: --release --out dist --features mimalloc
+      - name: show wheel
+        shell: bash
+        run: ls -l dist
