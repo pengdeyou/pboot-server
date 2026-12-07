@@ -111,10 +111,9 @@ jobs:
             target: aarch64
             interpreter: 3.14t 3.15t
             allocator: mimalloc
-          - os: windows
-            target: x86_64
-            interpreter: 3.10 3.11 3.12 3.13 3.14 3.14t 3.15 3.15t pypy3.11
-            allocator: mimalloc
+          # Windows 暂不出 wheel：IPC/socketpair 与 fd 传递目前只按 unix 实现
+          # （src/serve.rs、src/ipc.rs、src/net.rs、src/workers.rs、src/tls.rs
+          #  直接依赖 std::os::fd / std::os::unix），Windows 上 cargo 会编译失败。
 
     runs-on: ${{ matrix.runner || format('{0}-latest', matrix.os) }}
     steps:
