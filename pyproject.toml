@@ -135,7 +135,7 @@ known-first-party = ['pboot', 'tests']
 
 [tool.ruff.per-file-ignores]
 'python/pboot/server/_pboot.pyi' = ['I001']
-'tests/**' = ['B018', 'S110', 'S501']
+'tests/**' = ['B018', 'S104', 'S106', 'S110', 'S501']
 
 [tool.pytest.ini_options]
 asyncio_mode = 'auto'

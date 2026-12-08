@@ -31,6 +31,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+
 COMMANDS = ('ping', 'status', 'reload', 'stop', 'drain')
 _MAX_REQUEST = 64 * 1024
 _MAX_RESPONSE = 256 * 1024
@@ -239,8 +240,9 @@ class ControlServer:
                 pass
         self.plane.close()
 
-    def __enter__(self) -> ControlServer:
-        return self.start()
+    def __enter__(self) -> ControlServer:  # noqa: PYI034  # 还要支持 3.10，没有 typing.Self
+        self.start()
+        return self
 
     def __exit__(self, *exc: object) -> None:
         self.stop()
@@ -254,7 +256,7 @@ class ControlServer:
                 break
             try:
                 conn, _peer = sock.accept()
-            except (TimeoutError, socket.timeout):
+            except TimeoutError:
                 continue
             except OSError:
                 break
@@ -270,7 +272,7 @@ class ControlServer:
         conn.settimeout(self.timeout)
         try:
             raw = _read_line(conn)
-        except (TimeoutError, socket.timeout):
+        except TimeoutError:
             return
         except OSError:
             return
