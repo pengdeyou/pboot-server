@@ -87,6 +87,11 @@ class AbstractWorker:
 
 
 class AbstractServer(Generic[WT]):
+    #: worker 优雅退出的兜底时间：RSGI worker 目前在 Rust 里等待事件，
+    #: Python 层的 SIGTERM 处理函数跑不到，光靠 ``join()`` 会永远等下去。
+    #: 超过这个时间还没退，就 SIGKILL——宁可丢在途连接，也不能让 remote stop 卡死。
+    DEFAULT_WORKERS_KILL_TIMEOUT = 10.0
+
     def __init__(
         self,
         target: str,
@@ -150,6 +155,11 @@ class AbstractServer(Generic[WT]):
         reload_ignore_worker_failure: bool = False,
         process_name: str | None = None,
         pid_file: Path | None = None,
+        control_address: str = '127.0.0.1',
+        control_port: int | None = None,
+        control_socket: Path | None = None,
+        control_token: str | None = None,
+        control_drain_timeout: float = 30.0,
     ):
         self.target = target
         self.bind_addr = address
@@ -207,6 +217,12 @@ class AbstractServer(Generic[WT]):
         self.reload_ignore_worker_failure = reload_ignore_worker_failure
         self.process_name = process_name
         self.pid_file = pid_file
+        self.control_address = control_address
+        self.control_port = control_port
+        self.control_socket = control_socket
+        self.control_token = control_token
+        self.control_drain_timeout = control_drain_timeout
+        self._control = None
 
         self.hooks_startup = []
         self.hooks_reload = []
@@ -364,15 +380,18 @@ class AbstractServer(Generic[WT]):
             time.sleep(delay)
             logger.info(f'Stopping old worker-{idx + 1}')
             old_wrk.terminate()
-            old_wrk.join(self.workers_kill_timeout)
-            if self.workers_kill_timeout:
-                # the worker might still be reported alive after `join`, let's context switch
-                if old_wrk.is_alive():
-                    time.sleep(0.001)
-                if old_wrk.is_alive():
-                    logger.warning(f'Killing old worker-{idx + 1} after it refused to gracefully stop')
-                    old_wrk.kill()
-                    old_wrk.join()
+            timeout = self.workers_kill_timeout or self.DEFAULT_WORKERS_KILL_TIMEOUT
+            old_wrk.join(timeout)
+            # the worker might still be reported alive after `join`, let's context switch
+            if old_wrk.is_alive():
+                time.sleep(0.001)
+            if old_wrk.is_alive():
+                logger.warning(
+                    f'Killing old worker-{idx + 1} after it refused to gracefully stop '
+                    f'({timeout}s)'
+                )
+                old_wrk.kill()
+                old_wrk.join()
 
             logger.info(f'Stopped old worker-{idx + 1}')
 
@@ -383,20 +402,22 @@ class AbstractServer(Generic[WT]):
             wrk.terminate()
 
         now = time.monotonic()
-        timeout = self.workers_kill_timeout if self.workers_kill_timeout else None
+        budget = self.workers_kill_timeout or self.DEFAULT_WORKERS_KILL_TIMEOUT
+        timeout = budget
         for wrk in self.wrks:
             wrk.join(timeout)
 
-            if self.workers_kill_timeout:
-                # the worker might still be reported after `join`, let's context switch
-                if wrk.is_alive():
-                    time.sleep(0.001)
-                if wrk.is_alive():
-                    logger.warning(f'Killing worker-{wrk.idx + 1} after it refused to gracefully stop')
-                    wrk.kill()
-                    wrk.join()
+            # the worker might still be reported after `join`, let's context switch
+            if wrk.is_alive():
+                time.sleep(0.001)
+            if wrk.is_alive():
+                logger.warning(
+                    f'Killing worker-{wrk.idx + 1} after it refused to gracefully stop ({budget}s)'
+                )
+                wrk.kill()
+                wrk.join()
 
-                timeout = max(self.workers_kill_timeout - (time.monotonic() - now), 0.001)
+            timeout = max(budget - (time.monotonic() - now), 0.001)
 
             logger.info(f'Stopped worker-{wrk.idx + 1}')
 
@@ -506,9 +527,34 @@ class AbstractServer(Generic[WT]):
         if self.metrics_enabled:
             self._start_metrics()
 
+        self._start_control()
+
+    def _start_control(self):
+        if self.control_port is None and self.control_socket is None:
+            return
+        from ..control import ControlPlane, ControlServer
+
+        plane = ControlPlane(self, token=self.control_token, drain_timeout=self.control_drain_timeout)
+        server = ControlServer(
+            plane,
+            address=self.control_address,
+            port=self.control_port or 0,
+            uds=self.control_socket,
+        )
+        server.start()
+        self._control = server
+        where = f'{self.control_address}:{server.port}' if self.control_socket is None else str(self.control_socket)
+        logger.info(f'Control plane listening at {where}')
+
+    def _stop_control(self):
+        server, self._control = self._control, None
+        if server is not None:
+            server.stop()
+
     def shutdown(self, exit_code=0):
         logger.info('Shutting down pboot')
 
+        self._stop_control()
         if self.metrics_enabled:
             self._stop_metrics()
         self._drop_shared_socket()
@@ -530,7 +576,12 @@ class AbstractServer(Generic[WT]):
         workers = list(range(self.workers))
         self.reload_signal = False
         self.respawned_wrks.clear()
-        self.main_loop_interrupt.clear()
+        # 停机信号可能在 reload 进行中到达（远程 stop / 第二个 SIGTERM），
+        # 这时清掉事件会让主循环睡死在 wait() 上，标志位再也没人看。
+        if self.interrupt_signal:
+            self.main_loop_interrupt.set()
+        else:
+            self.main_loop_interrupt.clear()
 
         self._env_loader(self.env_files)
         self._call_hooks(self.hooks_reload)

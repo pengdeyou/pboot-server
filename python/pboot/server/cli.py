@@ -405,6 +405,33 @@ def _resolve_workers(value: str) -> int:
 )
 @option('--metrics-port', type=int, default=9090, help='Metrics exporter port to bind to.')
 @option(
+    '--control-address',
+    default='127.0.0.1',
+    help='Remote control plane host address to bind to',
+)
+@option(
+    '--control-port',
+    type=int,
+    default=None,
+    help='Remote control plane port (status / reload / stop / drain). Disabled by default.',
+)
+@option(
+    '--control-socket',
+    type=click.Path(exists=False, writable=True, path_type=pathlib.Path),
+    help='Remote control plane Unix socket path (takes precedence over --control-port)',
+)
+@option(
+    '--control-token',
+    default=None,
+    help='Token required by the control plane (also read from PBOOT_CONTROL_TOKEN)',
+)
+@option(
+    '--control-drain-timeout',
+    type=float,
+    default=30.0,
+    help='Default grace period for the drain command, in seconds',
+)
+@option(
     '--reload/--no-reload',
     default=False,
     help="Enable auto reload on application's files changes (requires pboot[reload] extra)",
@@ -522,6 +549,11 @@ def cli(
     metrics_scrape_interval: int,
     metrics_address: str,
     metrics_port: int,
+    control_address: str,
+    control_port: int | None,
+    control_socket: pathlib.Path | None,
+    control_token: str | None,
+    control_drain_timeout: float,
     reload: bool,
     reload_paths: list[pathlib.Path] | None,
     reload_ignore_dirs: list[str] | None,
@@ -623,6 +655,11 @@ def cli(
         metrics_scrape_interval=metrics_scrape_interval,
         metrics_address=metrics_address,
         metrics_port=metrics_port,
+        control_address=control_address,
+        control_port=control_port,
+        control_socket=control_socket,
+        control_token=control_token,
+        control_drain_timeout=control_drain_timeout,
         reload=reload,
         reload_paths=reload_paths,
         reload_ignore_paths=reload_ignore_paths,

@@ -141,6 +141,8 @@ $ pboot-web run --interface asgi --workers 4
 | `--respawn-failed-workers` / `--respawn-interval` | 同名 | 关 | 崩溃自动拉起 |
 | `--static-path-route` / `--static-path-mount` | `PBOOT_STATIC_PATH_*` | `/static` | Rust 侧直发静态文件，绕过 Python |
 | `--static-path-expires` | 同上 | `86400` | 静态文件缓存头 |
+| `--control-port` / `--control-socket` | `PBOOT_CONTROL_*` | 关 | 远程控制面：`status` / `reload` / `stop` / `drain` |
+| `--control-address` / `--control-token` | 同上 | `127.0.0.1` / 无 | 控制面绑定地址与鉴权 token，非回环必须给 token |
 
 时长类选项接受 `30`、`30s`、`1m30s` 这样的写法。
 
@@ -162,6 +164,47 @@ RSGI 还给了框架两个绕过边界的入口：`HTTPProtocol.asgi_scope(...)`
 14 键 ASGI scope；`HTTPProtocol.response_json(status, body)` / `response_json_b(...)`
 让 `content-length` 与 `content-type` 在 Rust 侧生成，框架连两个 header 元组都不用拼。
 `pboot-web` 默认使用它们。
+
+## 远程管理
+
+控制面默认关着，开了才监听。推荐 Unix socket（文件权限就是鉴权）：
+
+```bash
+pboot app:app --workers 4 --control-socket /run/pboot/app.sock
+python -m pboot.server.control status --socket /run/pboot/app.sock
+python -m pboot.server.control reload --socket /run/pboot/app.sock
+python -m pboot.server.control drain  --socket /run/pboot/app.sock --timeout 30
+```
+
+也可以走端口：`--control-port 9700 --control-token $TOKEN`，此时请求要带 `{"token": ...}`。
+绑 `0.0.0.0` 又不给 token 会被直接拒绝，避免把 `stop` 暴露成公网接口。
+
+`status` 返回 PID、版本、监听地址、每个 worker 的 PID 与存活状态、已 reload 次数、
+被 respawn 的次数、是否在 drain：
+
+```json
+{"ok": true, "pid": 4242, "version": "7.0.3", "interface": "RSGI",
+ "bind": {"address": "127.0.0.1", "port": 8000, "uds": null},
+ "workers": [{"id": 1, "pid": 4243, "alive": true}],
+ "reloads": 0, "respawned": 0, "draining": false}
+```
+
+语义上有一件事得说清楚：这些命令都只是**设标志位**，真正执行仍在主循环里，和
+`SIGHUP` / `SIGTERM` 走同一条路——所以远程 `reload` 与 `kill -HUP` 完全等价，
+不存在第二套状态机。
+
+- `reload`：滚动重拉 worker（等同 `SIGHUP`）。代码改动只走这条，Python 没有原地热更新。
+- `stop`：优雅停机（等同 `SIGTERM`）。
+- `drain`：标记进入摘除阶段，`timeout` 秒后自动 `stop`。**它不是"停止接新连接还继续服务"**——
+  pboot 的监听 socket 由每个 worker 自己持有，父进程关掉副本并不能让 worker 停止 accept。
+  正确的摘流量顺序是：先从注册中心/网关摘掉（`pboot-client` 的 `Registration.stop()`），
+  等在途请求走完，再 `drain`。
+
+worker 退出的兜底时间默认 10 秒（`AbstractServer.DEFAULT_WORKERS_KILL_TIMEOUT`），可用
+`--workers-kill-timeout` 调整。之所以必须有兜底：RSGI worker 阻塞在原生事件循环里，
+Python 层的 `SIGTERM` 处理函数得不到执行机会，只发信号不等到点强杀，`reload` 和 `stop`
+都会卡死在 `join()` 上——控制面就成了摆设。代价是被强杀的 worker 上的在途请求会断，
+所以要么给足时间，要么先摘流量再 drain。
 
 ## Python API
 
