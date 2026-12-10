@@ -236,6 +236,7 @@ class AbstractServer(Generic[WT]):
 
         self.hooks_startup = []
         self.hooks_reload = []
+        self.hooks_drain: list[Callable[[], Any]] = []
         self.hooks_shutdown = []
 
         configure_logging(self.log_level, self.log_config, self.log_enabled)
@@ -345,6 +346,11 @@ class AbstractServer(Generic[WT]):
         self.hooks_reload.append(hook)
         return hook
 
+    def on_drain(self, hook: Callable[[], Any]) -> Callable[[], Any]:
+        """摘流量回调：先退注册中心 / 网关，再等 drain 计时器到点停机。"""
+        self.hooks_drain.append(hook)
+        return hook
+
     def on_shutdown(self, hook: Callable[[], Any]) -> Callable[[], Any]:
         self.hooks_shutdown.append(hook)
         return hook
@@ -391,8 +397,12 @@ class AbstractServer(Generic[WT]):
             self.wrks.append(wrk)
         self._metrics.incr_spawn(self.workers)
 
-    def _wait_worker_alive(self, wrk, grace: float) -> bool:
-        """等新 worker 活过 ``grace`` 秒；中途死掉就返回 False。"""
+    def _wait_worker_ready(self, wrk, grace: float) -> bool:
+        """等新 worker 就绪。
+
+        默认实现只是"活过 grace 秒"；MP 模式会重写成真正的握手——worker
+        import 完应用后通过管道报到，通常几百毫秒就能继续，失败则立刻返回。
+        """
         deadline = time.monotonic() + grace
         while time.monotonic() < deadline:
             if not wrk.is_alive():
@@ -419,7 +429,7 @@ class AbstractServer(Generic[WT]):
                 wrk.start()
 
                 grace = self.workers_rollout_grace
-                if grace and not self._wait_worker_alive(wrk, grace):
+                if grace and not self._wait_worker_ready(wrk, grace):
                     logger.error(
                         f'New worker-{idx + 1} died within {grace:g}s, keeping the old one '
                         f'(likely an import error in the new code)'

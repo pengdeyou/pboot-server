@@ -66,6 +66,7 @@ class ControlPlane:
         self.reloads = 0
         self.draining = False
         self._drain_timer: threading.Timer | None = None
+        self._pending_stop = False
 
     # ------------------------------------------------------------ 鉴权
 
@@ -168,7 +169,8 @@ class ControlPlane:
         return self._hotload(name, **extra)
 
     def _cmd_stop(self, request: Mapping[str, Any]) -> dict[str, Any]:
-        self._request_stop()
+        # 停机要等响应写回客户端之后再做，否则连接先被关掉，对方只看到断线
+        self._pending_stop = True
         return {'ok': True, 'stopping': True}
 
     def _cmd_drain(self, request: Mapping[str, Any]) -> dict[str, Any]:
@@ -179,17 +181,32 @@ class ControlPlane:
         if timeout < 0:
             return {'ok': False, 'error': 'bad-timeout'}
         self.draining = True
+        # 先摘流量：注册中心/网关切掉，别让新请求再打进来
+        drained = self._run_drain_hooks()
         if timeout == 0:
-            self._request_stop()
-            return {'ok': True, 'draining': True, 'stopping': True}
+            self._pending_stop = True
+            return {'ok': True, 'draining': True, 'stopping': True, 'drained': drained}
         if self._drain_timer is None:
             timer = threading.Timer(timeout, self._request_stop)
             timer.daemon = True
             self._drain_timer = timer
             timer.start()
-        return {'ok': True, 'draining': True, 'stop_in': timeout}
+        return {'ok': True, 'draining': True, 'stop_in': timeout, 'drained': drained}
 
     # ------------------------------------------------------------ 内部
+
+    def _run_drain_hooks(self) -> dict[str, Any]:
+        """跑 on_drain 回调（退注册中心、置网关不健康等），错误不阻断停机。"""
+        hooks = list(getattr(self.server, 'hooks_drain', ()) or ())
+        if not hooks:
+            return {'hooks': 0}
+        failed = []
+        for hook in hooks:
+            try:
+                hook()
+            except Exception as exc:  # noqa: BLE001 - 摘流失败也得继续下线
+                failed.append(f'{type(exc).__name__}: {exc}')
+        return {'hooks': len(hooks), 'errors': failed}
 
     def _hotload(self, name: str, **kwargs: Any) -> dict[str, Any]:
         hotload = getattr(self.server, 'hotload', None)
@@ -201,6 +218,13 @@ class ControlPlane:
         event = getattr(self.server, 'main_loop_interrupt', None)
         if event is not None:
             event.set()
+
+    def run_pending(self) -> None:
+        """传输层写完响应后再调，把挂起的停机真正发出去。"""
+        if not self._pending_stop:
+            return
+        self._pending_stop = False
+        self._request_stop()
 
     def _request_stop(self) -> None:
         self.draining = True
@@ -332,6 +356,8 @@ class ControlServer:
             conn.sendall(json.dumps(response, ensure_ascii=False).encode() + b'\n')
         except OSError:
             pass
+        finally:
+            self.plane.run_pending()
 
 
 def _read_line(conn: socket.socket) -> bytes:
@@ -366,7 +392,7 @@ def request(
     host: str = '127.0.0.1',
     port: int | None = None,
     token: str | None = None,
-    timeout: float = 5.0,
+    read_timeout: float = 5.0,
     **extra: Any,
 ) -> dict[str, Any]:
     """客户端：发一条命令，返回服务器的响应 dict。"""
@@ -378,7 +404,7 @@ def request(
 
     if uds is not None:
         client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        client.settimeout(timeout)
+        client.settimeout(read_timeout)
         try:
             client.connect(str(uds))
             client.sendall(body)
@@ -388,7 +414,7 @@ def request(
     else:
         if port is None:
             raise ValueError('要么给 uds，要么给 port')
-        client = socket.create_connection((host, port), timeout=timeout)
+        client = socket.create_connection((host, port), timeout=read_timeout)
         try:
             client.sendall(body)
             raw = _read_line(client)

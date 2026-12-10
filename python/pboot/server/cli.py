@@ -707,3 +707,7 @@ def cli(
 
 def entrypoint():
     cli(auto_envvar_prefix='PBOOT')
+
+
+if __name__ == '__main__':  # pragma: no cover
+    entrypoint()

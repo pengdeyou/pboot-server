@@ -183,7 +183,7 @@ python -m pboot.server.control drain  --socket /run/pboot/app.sock --timeout 30
 被 respawn 的次数、是否在 drain：
 
 ```json
-{"ok": true, "pid": 4242, "version": "7.0.4", "interface": "RSGI",
+{"ok": true, "pid": 4242, "version": "7.0.5", "interface": "RSGI",
  "bind": {"address": "127.0.0.1", "port": 8000, "uds": null},
  "workers": [{"id": 1, "pid": 4243, "alive": true}],
  "reloads": 0, "respawned": 0, "draining": false}
@@ -195,10 +195,27 @@ python -m pboot.server.control drain  --socket /run/pboot/app.sock --timeout 30
 
 - `reload`：滚动重拉 worker（等同 `SIGHUP`）。代码改动只走这条，Python 没有原地热更新。
 - `stop`：优雅停机（等同 `SIGTERM`）。
-- `drain`：标记进入摘除阶段，`timeout` 秒后自动 `stop`。**它不是"停止接新连接还继续服务"**——
+- `drain`：先跑 `on_drain` 回调摘流量，`timeout` 秒后自动 `stop`。**它不是"停止接新连接还继续服务"**——
   pboot 的监听 socket 由每个 worker 自己持有，父进程关掉副本并不能让 worker 停止 accept。
-  正确的摘流量顺序是：先从注册中心/网关摘掉（`pboot-client` 的 `Registration.stop()`），
-  等在途请求走完，再 `drain`。
+  所以摘流量得你自己在回调里做，顺序是：退注册中心 / 把网关置成不健康 → 等在途请求走完 →
+  `drain` 计时到点停机。
+
+```python
+# myapp/hotload.py
+def setup(server):
+    server.on_drain(lambda: registration.stop())      # 退注册中心
+    server.on_drain(lambda: gateway.mark_unhealthy()) # 或先让网关别转发
+```
+
+回调在控制面线程里、按注册顺序串行执行；某个抛异常会记进响应的 `drained.errors`，但不会
+阻断停机（摘流失败也得下线）。响应里能看到跑了几个、错在哪：
+
+```json
+{"ok": true, "draining": true, "stop_in": 2.0,
+ "drained": {"hooks": 1, "errors": []}}
+```
+
+停机命令的响应会先写回客户端再真正开始停——否则对方只会看到连接被掐断。
 
 worker 退出的兜底时间默认 10 秒（`AbstractServer.DEFAULT_WORKERS_KILL_TIMEOUT`），可用
 `--workers-kill-timeout` 调整。worker 的信号由一条专门的 `sigwait` 线程接（主线程整天在原生
@@ -237,8 +254,11 @@ pboot app:app --workers 4 --hotload-module myapp.hotload:setup       --control-s
 
 换代码只能起新进程。`reload` 是**滚动**换 worker，一次一个：
 
-- 新 worker 先起，必须活过 `--workers-rollout-grace`（默认 2 秒）才轮得到旧的退出。
-  新代码 import 就崩的话，旧的保留、这次替换记失败，服务不受影响——坏发布不会把服务打空。
+- 新 worker 先起，**import 完应用就通过管道报到**，报到了旧的就退出。`--workers-rollout-grace`
+  （默认 2 秒）只是上限：import 卡住超过它，按"还活着"放行；import 直接崩，旧的保留、这次
+  替换记失败，服务不受影响——坏发布不会把服务打空。所以正常发布是几百毫秒一级，不会白等 2 秒。
+- 就绪握手只在 `fork`/`spawn` 的 worker 进程里做；`_wait_worker_ready` 是钩子，自定义 server
+  可以覆盖成自己的健康检查。
 - 旧 worker 收到 `SIGTERM` 后优雅退出，超过 `--workers-kill-timeout` 才强杀。
 - `status` 里的 `rolling` 能看到进度（第几个、共几个、哪些失败了）。
 

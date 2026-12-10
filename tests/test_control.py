@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import tempfile
 import threading
 from types import SimpleNamespace
 
@@ -74,18 +75,30 @@ def test_reload_sets_flag_and_wakes_loop() -> None:
 
 def test_stop_sets_interrupt() -> None:
     server = fake_server()
-    response = ControlPlane(server).dispatch({'cmd': 'stop'})
+    plane = ControlPlane(server)
+    response = plane.dispatch({'cmd': 'stop'})
 
     assert response == {'ok': True, 'stopping': True}
+    assert server.interrupt_signal is False
+    plane.run_pending()
     assert server.interrupt_signal is True
     assert server.main_loop_interrupt.is_set() is True
 
 
 def test_drain_with_zero_timeout_stops_immediately() -> None:
     server = fake_server()
-    response = ControlPlane(server).dispatch({'cmd': 'drain', 'timeout': 0})
+    plane = ControlPlane(server)
+    response = plane.dispatch({'cmd': 'drain', 'timeout': 0})
 
-    assert response == {'ok': True, 'draining': True, 'stopping': True}
+    assert response == {
+        'ok': True,
+        'draining': True,
+        'stopping': True,
+        'drained': {'hooks': 0},
+    }
+    # 停机要等响应写回客户端后才真正发出
+    assert server.interrupt_signal is False
+    plane.run_pending()
     assert server.interrupt_signal is True
 
 
@@ -94,7 +107,12 @@ def test_drain_with_timeout_defers_the_stop() -> None:
     plane = ControlPlane(server, drain_timeout=3600)
     response = plane.dispatch({'cmd': 'drain'})
 
-    assert response == {'ok': True, 'draining': True, 'stop_in': 3600.0}
+    assert response == {
+        'ok': True,
+        'draining': True,
+        'stop_in': 3600.0,
+        'drained': {'hooks': 0},
+    }
     assert plane.draining is True
     assert server.interrupt_signal is False
     plane.close()
@@ -104,6 +122,39 @@ def test_drain_with_timeout_defers_the_stop() -> None:
 def test_drain_rejects_negative_timeout() -> None:
     response = ControlPlane(fake_server()).dispatch({'cmd': 'drain', 'timeout': -1})
     assert response == {'ok': False, 'error': 'bad-timeout'}
+
+
+def test_drain_runs_teardown_hooks_before_stopping() -> None:
+    server = fake_server()
+    order: list[str] = []
+    server.hooks_drain = [
+        lambda: order.append('deregister'),
+        lambda: order.append('unhealthy'),
+    ]
+
+    plane = ControlPlane(server)
+    response = plane.dispatch({'cmd': 'drain', 'timeout': 0})
+
+    assert order == ['deregister', 'unhealthy']
+    assert response['drained'] == {'hooks': 2, 'errors': []}
+
+
+def test_drain_hook_failure_does_not_block_shutdown() -> None:
+    server = fake_server()
+
+    def broken():
+        raise RuntimeError('registry down')
+
+    server.hooks_drain = [broken]
+
+    plane = ControlPlane(server)
+    response = plane.dispatch({'cmd': 'drain', 'timeout': 0})
+
+    assert response['ok'] is True
+    assert response['drained']['hooks'] == 1
+    assert response['drained']['errors'] == ['RuntimeError: registry down']
+    plane.run_pending()
+    assert server.interrupt_signal is True
 
 
 def test_token_is_required_when_configured() -> None:
@@ -310,3 +361,25 @@ def test_respawn_workers_bounds_the_wait_for_the_old_worker() -> None:
     assert old.timeouts[0] == AbstractServer.DEFAULT_WORKERS_KILL_TIMEOUT
     assert old.killed is True
     assert server.wrks[0] is not old
+
+
+def test_drain_over_the_socket_answers_before_stopping() -> None:
+    """回归：drain 曾经先把服务停掉，客户端只拿到断线/EAGAIN。"""
+    from pboot.server.control import ControlServer, request
+
+    sock_path = pathlib.Path(tempfile.mkdtemp(prefix='pbc', dir='/tmp')) / 'ctl.sock'
+    server = fake_server()
+    seen: list[str] = []
+    server.hooks_drain = [lambda: seen.append('bye')]
+    plane = ControlPlane(server)
+    ctl = ControlServer(plane, uds=sock_path)
+    ctl.start()
+    try:
+        response = request('drain', uds=sock_path, timeout=0)  # timeout 是 drain 自己的，不是 socket 的
+    finally:
+        ctl.stop()
+
+    assert response['ok'] is True
+    assert response['drained'] == {'hooks': 1, 'errors': []}
+    assert seen == ['bye']
+    assert server.interrupt_signal is True

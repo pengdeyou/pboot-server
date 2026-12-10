@@ -4,11 +4,13 @@ import os
 import socket
 import sys
 import threading
+import time
 from collections.abc import Callable
 from functools import wraps
 from typing import Any
 
 from .._futures import _future_watcher_wrapper, _new_cbscheduler
+from .._internal import load_env
 from .._pboot import (
     ASGIWorker,
     IPCReceiverHandle,
@@ -19,7 +21,6 @@ from .._pboot import (
     WorkerSignal,
     WSGIWorker,
 )
-from .._internal import load_env
 from .._types import SSLCtx
 from ..asgi import LifespanProtocol, _callback_wrapper as _asgi_call_wrap
 from ..rsgi import _callback_wrapper as _rsgi_call_wrap, _callbacks_from_target as _rsgi_cbs_from_target
@@ -68,6 +69,7 @@ class WorkerProcess(AbstractWorker):
             log_level,
             log_config,
             env_files,
+            ready,
             *args,
             **kwargs,
         ):
@@ -92,6 +94,19 @@ class WorkerProcess(AbstractWorker):
 
             loop = loops.get(loop_impl)
             callback = callback_loader()
+            if ready is not None:
+                # 应用模块 import 完了：这是"能接活"的最低门槛，先告诉父进程，
+                # 父进程就不用干等 grace 秒；lifespan 启动失败那种会直接退出，
+                # 由父进程的存活检查兜住。
+                try:
+                    ready.send_bytes(b'1')
+                except OSError:
+                    pass
+                finally:
+                    try:
+                        ready.close()
+                    except OSError:
+                        pass
             return target(worker_id, callback, sock, _ipc_handle, loop, *args, **kwargs)
 
         return wrapped
@@ -398,6 +413,7 @@ class MPServer(AbstractServer[WorkerProcess]):
 
     def _start_ipc(self):
         self._ipc = {}
+        self._ready_rx: dict[int, Any] = {}
         self._ipc_sig = WorkerSignal()
 
         # NOTE: for "reasons", on Windows the call to `os.set_blocking` fails with an OS err 9.
@@ -428,6 +444,25 @@ class MPServer(AbstractServer[WorkerProcess]):
     def _stop_ipc(self):
         self._ipc_sig.set()
 
+    def _wait_worker_ready(self, wrk, timeout: float) -> bool:
+        """等 worker 报"应用已 import"，死了就立刻返回 False。"""
+        rx = self._ready_rx.get(wrk.idx)
+        if rx is None:
+            return super()._wait_worker_ready(wrk, timeout)
+        deadline = time.monotonic() + timeout
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return wrk.is_alive()
+            if rx.poll(min(0.05, remaining)):
+                try:
+                    rx.recv_bytes()
+                except (EOFError, OSError):
+                    return False
+                return True
+            if not wrk.is_alive():
+                return False
+
     def _handle_rss_signal(self, spawn_target, target_loader):
         wpids = {wrk._id(): wrk for wrk in self.wrks}
         try:
@@ -456,6 +491,14 @@ class MPServer(AbstractServer[WorkerProcess]):
             self._metrics.incr_respawn_rss(len(to_restart))
 
     def _spawn_worker(self, idx, target, callback_loader) -> WorkerProcess:
+        old_rx = self._ready_rx.pop(idx, None)
+        if old_rx is not None:
+            try:
+                old_rx.close()
+            except OSError:
+                pass
+        rx, tx = multiprocessing.Pipe(duplex=False)
+        self._ready_rx[idx] = rx
         return WorkerProcess(
             parent=self,
             idx=idx,
@@ -473,6 +516,7 @@ class MPServer(AbstractServer[WorkerProcess]):
                 self.log_level,
                 self.log_config,
                 self.env_files,
+                tx,
                 self.runtime_mode,
                 self.runtime_threads,
                 self.runtime_blocking_threads,

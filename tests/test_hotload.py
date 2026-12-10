@@ -322,16 +322,70 @@ def test_rollout_reports_progress_while_running() -> None:
     server = _rolling_server(grace=0.2)
     server.wrks = [_Worker(), _Worker()]
     seen: list[dict] = []
-    original = server._wait_worker_alive
+    original = server._wait_worker_ready
 
     def spy(wrk, grace):
         seen.append(dict(server.rolling or {}))
         return original(wrk, grace)
 
-    server._wait_worker_alive = spy
+    server._wait_worker_ready = spy
     server._spawn_worker = lambda **kwargs: _Worker()
 
     server._respawn_workers([0, 1], spawn_target=None, target_loader=None)
 
     assert [item['index'] for item in seen] == [0, 1]
     assert [item['total'] for item in seen] == [2, 2]
+
+
+# ---------------------------------------------------------------- 就绪握手
+
+
+class _ReadyPipe:
+    def __init__(self, *, ready: bool = True) -> None:
+        self.ready = ready
+        self.received = 0
+
+    def poll(self, timeout: float) -> bool:
+        return self.ready
+
+    def recv_bytes(self) -> bytes:
+        self.received += 1
+        return b'1'
+
+
+def _mp_server_with_pipe(pipe, *, alive: bool = True):
+    from pboot.server.server.mp import MPServer
+
+    server = object.__new__(MPServer)
+    server._ready_rx = {0: pipe}
+    server.workers_rollout_grace = 5.0
+    return server, _Worker(dies=not alive)
+
+
+def test_mp_readiness_returns_as_soon_as_the_worker_reports() -> None:
+    import time as _time
+
+    pipe = _ReadyPipe()
+    server, worker = _mp_server_with_pipe(pipe)
+
+    started = _time.monotonic()
+    assert server._wait_worker_ready(worker, 5.0) is True
+    assert _time.monotonic() - started < 0.5
+    assert pipe.received == 1
+
+
+def test_mp_readiness_fails_fast_when_the_worker_dies() -> None:
+    server, worker = _mp_server_with_pipe(_ReadyPipe(ready=False))
+    worker.alive = False
+
+    assert server._wait_worker_ready(worker, 5.0) is False
+
+
+def test_mp_readiness_without_a_pipe_falls_back_to_liveness() -> None:
+    from pboot.server.server.mp import MPServer
+
+    server = object.__new__(MPServer)
+    server._ready_rx = {}
+    worker = _Worker()
+
+    assert server._wait_worker_ready(worker, 0.05) is True
