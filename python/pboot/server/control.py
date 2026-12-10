@@ -32,7 +32,17 @@ from pathlib import Path
 from typing import Any
 
 
-COMMANDS = ('ping', 'status', 'reload', 'stop', 'drain')
+COMMANDS = (
+    'ping',
+    'status',
+    'reload',
+    'reload-config',
+    'reload-routes',
+    'log-level',
+    'hotload',
+    'stop',
+    'drain',
+)
 _MAX_REQUEST = 64 * 1024
 _MAX_RESPONSE = 256 * 1024
 
@@ -89,6 +99,7 @@ class ControlPlane:
         from . import __version__
 
         server = self.server
+        hotload = getattr(server, 'hotload', None)
         workers = []
         for idx, worker in enumerate(getattr(server, 'wrks', ())):
             try:
@@ -116,6 +127,8 @@ class ControlPlane:
             'reloads': self.reloads,
             'respawned': len(getattr(server, 'respawned_wrks', {}) or {}),
             'draining': self.draining,
+            'rolling': getattr(server, 'rolling', None),
+            'hotload': hotload.stats() if hotload is not None else {},
             'metrics': (
                 {'address': server.metrics_address, 'port': server.metrics_port}
                 if getattr(server, 'metrics_enabled', False)
@@ -128,6 +141,31 @@ class ControlPlane:
         self._wake()
         self.reloads += 1
         return {'ok': True, 'reloads': self.reloads}
+
+    def _cmd_reload_config(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return self._hotload('config')
+
+    def _cmd_reload_routes(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return self._hotload('routes')
+
+    def _cmd_log_level(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        return self._hotload('log-level', level=request.get('level'))
+
+    def _cmd_hotload(self, request: Mapping[str, Any]) -> dict[str, Any]:
+        name = str(request.get('name') or '').strip()
+        if not name:
+            hotload = getattr(self.server, 'hotload', None)
+            return {
+                'ok': False,
+                'error': 'missing-name',
+                'handlers': hotload.names() if hotload is not None else [],
+            }
+        extra = {
+            key: value
+            for key, value in request.items()
+            if key not in {'cmd', 'token', 'name'}
+        }
+        return self._hotload(name, **extra)
 
     def _cmd_stop(self, request: Mapping[str, Any]) -> dict[str, Any]:
         self._request_stop()
@@ -152,6 +190,12 @@ class ControlPlane:
         return {'ok': True, 'draining': True, 'stop_in': timeout}
 
     # ------------------------------------------------------------ 内部
+
+    def _hotload(self, name: str, **kwargs: Any) -> dict[str, Any]:
+        hotload = getattr(self.server, 'hotload', None)
+        if hotload is None:
+            return {'ok': False, 'error': 'hotload-unavailable', 'name': name}
+        return hotload.reload(name, **kwargs)
 
     def _wake(self) -> None:
         event = getattr(self.server, 'main_loop_interrupt', None)
@@ -368,6 +412,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument('--port', type=int, help='控制面端口')
     parser.add_argument('--token', help='控制面 token（也可以用 PBOOT_CONTROL_TOKEN）')
     parser.add_argument('--timeout', type=float, default=None, help='drain 的停机宽限（秒）')
+    parser.add_argument('--level', help='log-level 的目标级别（debug/info/warning/error/critical）')
+    parser.add_argument('--name', help='hotload 的处理器名字')
     ns = parser.parse_args(argv)
 
     if ns.uds is None and ns.port is None:
@@ -376,6 +422,10 @@ def main(argv: list[str] | None = None) -> int:
     extra: dict[str, Any] = {}
     if ns.command == 'drain' and ns.timeout is not None:
         extra['timeout'] = ns.timeout
+    if ns.command == 'log-level' and ns.level:
+        extra['level'] = ns.level
+    if ns.command == 'hotload' and ns.name:
+        extra['name'] = ns.name
 
     try:
         response = request(ns.command, uds=ns.uds, host=ns.host, port=ns.port, token=ns.token, **extra)

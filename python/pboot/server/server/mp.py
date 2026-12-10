@@ -49,7 +49,7 @@ class WorkerProcess(AbstractWorker):
     def __init__(self, parent, idx, target, args):
         # NOTE: Python 3.14 defaults mp spawn method to 'forkserver' on Linux,
         #       which doesn't really play well with shared sockets.
-        self._spawn_method = multiprocessing.get_start_method()
+        self._spawn_method = getattr(parent, 'workers_spawn_method', None) or multiprocessing.get_start_method()
         if self._spawn_method not in {'fork', 'spawn'}:
             self._spawn_method = 'spawn'
         super().__init__(parent, idx, target, args)
@@ -72,6 +72,8 @@ class WorkerProcess(AbstractWorker):
             **kwargs,
         ):
             from pboot.server._loops import loops
+
+            os.environ['PBOOT_WORKER'] = '1'
 
             if process_name:
                 setproctitle.setproctitle(f'{process_name} worker-{worker_id}')

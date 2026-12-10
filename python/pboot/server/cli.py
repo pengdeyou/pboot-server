@@ -356,6 +356,23 @@ def _resolve_workers(value: str) -> int:
     show_default='disabled',
 )
 @option(
+    '--workers-rollout-grace',
+    type=float,
+    default=2.0,
+    show_default=True,
+    help='Seconds a freshly spawned worker must stay alive before the old one is stopped (0 disables the check)',
+)
+@option(
+    '--workers-spawn-method',
+    type=click.Choice(['auto', 'fork', 'spawn']),
+    default='auto',
+    show_default=True,
+    help=(
+        'Multiprocessing start method for workers; only spawn re-imports application code, '
+        'fork keeps the old one (code reload needs spawn)'
+    ),
+)
+@option(
     '--factory/--no-factory',
     default=False,
     help='Treat target as a factory function, that should be invoked to build the actual target',
@@ -404,6 +421,11 @@ def _resolve_workers(value: str) -> int:
     help='Metrics exporter host address to bind to',
 )
 @option('--metrics-port', type=int, default=9090, help='Metrics exporter port to bind to.')
+@option(
+    '--hotload-module',
+    multiple=True,
+    help='Import target (module or module:attr) in the master and run it to register hot reload handlers',
+)
 @option(
     '--control-address',
     default='127.0.0.1',
@@ -538,6 +560,8 @@ def cli(
     workers_lifetime: int | None,
     workers_max_rss: int | None,
     workers_kill_timeout: int | None,
+    workers_rollout_grace: float,
+    workers_spawn_method: str,
     factory: bool,
     working_dir: pathlib.Path | None,
     env_files: list[pathlib.Path] | None,
@@ -554,6 +578,7 @@ def cli(
     control_socket: pathlib.Path | None,
     control_token: str | None,
     control_drain_timeout: float,
+    hotload_module: tuple[str, ...],
     reload: bool,
     reload_paths: list[pathlib.Path] | None,
     reload_ignore_dirs: list[str] | None,
@@ -644,6 +669,8 @@ def cli(
         workers_lifetime=workers_lifetime,
         workers_max_rss=workers_max_rss,
         workers_kill_timeout=workers_kill_timeout,
+        workers_rollout_grace=workers_rollout_grace,
+        workers_spawn_method=None if workers_spawn_method == 'auto' else workers_spawn_method,
         factory=factory,
         working_dir=working_dir,
         env_files=env_files,
@@ -660,6 +687,7 @@ def cli(
         control_socket=control_socket,
         control_token=control_token,
         control_drain_timeout=control_drain_timeout,
+        hotload_modules=hotload_module,
         reload=reload,
         reload_paths=reload_paths,
         reload_ignore_paths=reload_ignore_paths,

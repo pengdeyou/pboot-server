@@ -20,6 +20,7 @@ from .._signals import set_main_signals
 from ..constants import HTTPModes, Interfaces, Loops, RuntimeModes, SSLProtocols, TaskImpl
 from ..errors import ConfigurationError, PidFileError
 from ..http import HTTP1Settings, HTTP2Settings
+from ..hotload import HotReloader, install_builtins
 from ..log import DEFAULT_ACCESSLOG_FMT, LogLevels, configure_logging, logger
 from ..net import SocketSpec, UnixSocketSpec
 
@@ -134,6 +135,8 @@ class AbstractServer(Generic[WT]):
         workers_lifetime: int | None = None,
         workers_max_rss: int | None = None,
         workers_kill_timeout: int | None = None,
+        workers_rollout_grace: float = 2.0,
+        workers_spawn_method: str | None = None,
         factory: bool = False,
         working_dir: Path | None = None,
         env_files: Sequence[Path] | None = None,
@@ -160,6 +163,7 @@ class AbstractServer(Generic[WT]):
         control_socket: Path | None = None,
         control_token: str | None = None,
         control_drain_timeout: float = 30.0,
+        hotload_modules: Sequence[str] = (),
     ):
         self.target = target
         self.bind_addr = address
@@ -200,6 +204,11 @@ class AbstractServer(Generic[WT]):
         self.workers_lifetime = workers_lifetime
         self.workers_rss = workers_max_rss * 1024 * 1024 if workers_max_rss else None
         self.workers_kill_timeout = workers_kill_timeout
+        #: 滚动换 worker 时，新 worker 必须活过这么久才允许旧的退出。
+        #: 太短会把"能起来但马上崩"的版本放进来；太长则每次 reload 都慢一截。
+        self.workers_rollout_grace = max(0.0, float(workers_rollout_grace))
+        #: 只有 spawn / forkserver 才会重新 import 应用模块，fork 拿到的是旧代码。
+        self.workers_spawn_method = workers_spawn_method
         self.factory = factory
         self.working_dir = working_dir
         self.env_files = env_files or ()
@@ -222,6 +231,7 @@ class AbstractServer(Generic[WT]):
         self.control_socket = control_socket
         self.control_token = control_token
         self.control_drain_timeout = control_drain_timeout
+        self.hotload_modules = tuple(hotload_modules)
         self._control = None
 
         self.hooks_startup = []
@@ -254,7 +264,10 @@ class AbstractServer(Generic[WT]):
         self.lifetime_signal = False
         self.rss_signal = False
         self.pid = None
+        self.rolling: dict[str, Any] | None = None
         self._env_loader = build_env_loader()
+        self.hotload = HotReloader(self)
+        install_builtins(self.hotload, self)
 
     def _init_static_mounts(
         self,
@@ -336,6 +349,15 @@ class AbstractServer(Generic[WT]):
         self.hooks_shutdown.append(hook)
         return hook
 
+    def on_hot_reload(self, name: str) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+        """注册一个进程内刷新器，比如 ``server.on_hot_reload('routes')(fn)``。"""
+
+        def decorator(hook: Callable[..., Any]) -> Callable[..., Any]:
+            self.hotload.register(name, hook)
+            return hook
+
+        return decorator
+
     def _init_shared_socket(self):
         if self.bind_uds:
             self._ssp = UnixSocketSpec(str(self.bind_uds), self.backlog, self.uds_permissions)
@@ -369,33 +391,74 @@ class AbstractServer(Generic[WT]):
             self.wrks.append(wrk)
         self._metrics.incr_spawn(self.workers)
 
+    def _wait_worker_alive(self, wrk, grace: float) -> bool:
+        """等新 worker 活过 ``grace`` 秒；中途死掉就返回 False。"""
+        deadline = time.monotonic() + grace
+        while time.monotonic() < deadline:
+            if not wrk.is_alive():
+                return False
+            time.sleep(min(0.05, max(deadline - time.monotonic(), 0.0)))
+        return wrk.is_alive()
+
     def _respawn_workers(self, workers, spawn_target, target_loader, delay: float = 0):
-        for idx in workers:
-            self.respawned_wrks[idx] = time.monotonic()
-            logger.info(f'Respawning worker-{idx + 1}')
-            old_wrk = self.wrks.pop(idx)
-            wrk = self._spawn_worker(idx=idx, target=spawn_target, callback_loader=target_loader)
-            wrk.start()
-            self.wrks.insert(idx, wrk)
-            time.sleep(delay)
-            logger.info(f'Stopping old worker-{idx + 1}')
-            old_wrk.terminate()
-            timeout = self.workers_kill_timeout or self.DEFAULT_WORKERS_KILL_TIMEOUT
-            old_wrk.join(timeout)
-            # the worker might still be reported alive after `join`, let's context switch
-            if old_wrk.is_alive():
-                time.sleep(0.001)
-            if old_wrk.is_alive():
-                logger.warning(
-                    f'Killing old worker-{idx + 1} after it refused to gracefully stop '
-                    f'({timeout}s)'
-                )
-                old_wrk.kill()
-                old_wrk.join()
+        """逐个换 worker：新的先活过 grace，旧的就地退出。
 
-            logger.info(f'Stopped old worker-{idx + 1}')
+        只有确认新 worker 站住了，才让旧的退出——否则一次坏发布会把整个服务
+        打空。新 worker 起不来时保留旧的、记一次错误，剩下的 worker 继续尝试。
+        """
+        replaced, kept = [], []
+        self.rolling = {'active': True, 'done': 0, 'total': len(workers), 'failed': []}
+        try:
+            for position, idx in enumerate(workers):
+                self.respawned_wrks[idx] = time.monotonic()
+                self.rolling.update({'index': idx, 'done': position})
+                logger.info(f'Respawning worker-{idx + 1}')
+                wrk = self._spawn_worker(idx=idx, target=spawn_target, callback_loader=target_loader)
+                # 老的崩溃 watcher 会把这个 idx 塞进 interrupt_children，这里自己管
+                wrk.interrupt_by_parent = True
+                wrk.start()
 
-        self._metrics.incr_spawn(len(workers))
+                grace = self.workers_rollout_grace
+                if grace and not self._wait_worker_alive(wrk, grace):
+                    logger.error(
+                        f'New worker-{idx + 1} died within {grace:g}s, keeping the old one '
+                        f'(likely an import error in the new code)'
+                    )
+                    wrk.interrupt_by_parent = True
+                    self.interrupt_children = [item for item in self.interrupt_children if item != idx]
+                    self.respawned_wrks.pop(idx, None)
+                    self.rolling['failed'].append(idx)
+                    kept.append(idx)
+                    self._metrics.incr_respawn_err(1)
+                    continue
+
+                wrk.interrupt_by_parent = False
+                old_wrk = self.wrks[idx]
+                self.wrks[idx] = wrk
+                replaced.append(idx)
+
+                time.sleep(delay)
+                logger.info(f'Stopping old worker-{idx + 1}')
+                old_wrk.terminate()
+                timeout = self.workers_kill_timeout or self.DEFAULT_WORKERS_KILL_TIMEOUT
+                old_wrk.join(timeout)
+                # the worker might still be reported alive after `join`, let's context switch
+                if old_wrk.is_alive():
+                    time.sleep(0.001)
+                if old_wrk.is_alive():
+                    logger.warning(
+                        f'Killing old worker-{idx + 1} after it refused to gracefully stop '
+                        f'({timeout}s)'
+                    )
+                    old_wrk.kill()
+                    old_wrk.join()
+
+                logger.info(f'Stopped old worker-{idx + 1}')
+        finally:
+            self.rolling = None
+
+        self._metrics.incr_spawn(len(replaced))
+        return {'replaced': replaced, 'kept': kept}
 
     def _stop_workers(self):
         for wrk in self.wrks:
@@ -517,6 +580,7 @@ class AbstractServer(Generic[WT]):
         logger.info(f'Listening at: {proto}://{self._bind_addr_fmt}')
 
         self._env_loader(self.env_files)
+        self._load_hotload_modules()
         self._call_hooks(self.hooks_startup)
         self._spawn_workers(spawn_target, target_loader)
 
@@ -528,6 +592,34 @@ class AbstractServer(Generic[WT]):
             self._start_metrics()
 
         self._start_control()
+
+    def _load_hotload_modules(self) -> None:
+        """在 master 里执行 app 的刷新器注册，比如 ``myapp.hotload:setup``。
+
+        只在 master 跑：worker 是另一个进程，注册到那边对控制面没有意义。
+        """
+        import importlib
+
+        for dotted in self.hotload_modules:
+            module_name, _, attr = dotted.partition(':')
+            attr = attr or 'setup'
+            try:
+                module = importlib.import_module(module_name)
+                setup = getattr(module, attr)
+            except Exception as exc:  # noqa: BLE001 - 一个模块坏了不该拖垮启动
+                logger.error(f'Unable to load hot reload module {dotted!r}: {exc}')
+                continue
+            try:
+                import inspect
+
+                if len(inspect.signature(setup).parameters) == 0:
+                    setup()
+                else:
+                    setup(self)
+            except Exception as exc:  # noqa: BLE001
+                logger.error(f'Hot reload module {dotted!r} failed during setup: {exc}')
+            else:
+                logger.info(f'Loaded hot reload module {dotted}')
 
     def _start_control(self):
         if self.control_port is None and self.control_socket is None:

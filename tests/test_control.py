@@ -118,7 +118,17 @@ def test_unknown_command_lists_the_known_ones() -> None:
     response = ControlPlane(fake_server()).dispatch({'cmd': 'rm -rf /'})
     assert response['ok'] is False
     assert response['error'] == 'unknown-command'
-    assert response['commands'] == ['ping', 'status', 'reload', 'stop', 'drain']
+    assert response['commands'] == [
+        'ping',
+        'status',
+        'reload',
+        'reload-config',
+        'reload-routes',
+        'log-level',
+        'hotload',
+        'stop',
+        'drain',
+    ]
 
 
 def test_control_plane_refuses_non_loopback_without_token() -> None:
@@ -262,9 +272,14 @@ class _StuckWorker:
 def _bare_server(cls, kill_timeout):
     server = object.__new__(cls)
     server.workers_kill_timeout = kill_timeout
+    server.workers_rollout_grace = 0.0
     server.wrks = []
     server.respawned_wrks = {}
-    server._metrics = SimpleNamespace(incr_spawn=lambda *a, **k: None)
+    server.rolling = None
+    server.interrupt_children = []
+    server._metrics = SimpleNamespace(
+        incr_spawn=lambda *a, **k: None, incr_respawn_err=lambda *a, **k: None
+    )
     return server
 
 

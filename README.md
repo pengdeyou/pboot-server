@@ -183,7 +183,7 @@ python -m pboot.server.control drain  --socket /run/pboot/app.sock --timeout 30
 被 respawn 的次数、是否在 drain：
 
 ```json
-{"ok": true, "pid": 4242, "version": "7.0.3", "interface": "RSGI",
+{"ok": true, "pid": 4242, "version": "7.0.4", "interface": "RSGI",
  "bind": {"address": "127.0.0.1", "port": 8000, "uds": null},
  "workers": [{"id": 1, "pid": 4243, "alive": true}],
  "reloads": 0, "respawned": 0, "draining": false}
@@ -201,10 +201,57 @@ python -m pboot.server.control drain  --socket /run/pboot/app.sock --timeout 30
   等在途请求走完，再 `drain`。
 
 worker 退出的兜底时间默认 10 秒（`AbstractServer.DEFAULT_WORKERS_KILL_TIMEOUT`），可用
-`--workers-kill-timeout` 调整。之所以必须有兜底：RSGI worker 阻塞在原生事件循环里，
-Python 层的 `SIGTERM` 处理函数得不到执行机会，只发信号不等到点强杀，`reload` 和 `stop`
-都会卡死在 `join()` 上——控制面就成了摆设。代价是被强杀的 worker 上的在途请求会断，
-所以要么给足时间，要么先摘流量再 drain。
+`--workers-kill-timeout` 调整。worker 的信号由一条专门的 `sigwait` 线程接（主线程整天在原生
+事件循环里，Python 信号处理函数跑不到），所以正常情况是秒级优雅退出；这 10 秒只是兜底，
+真到点了才 SIGKILL，被强杀的 worker 上的在途请求会断。
+
+## 热加载与滚动发布
+
+要分清两件事：**换数据**和**换代码**。
+
+换数据在进程内就能做，没有停机、没有窗口：
+
+```bash
+python -m pboot.server.control reload-config  --socket /run/pboot/app.sock
+python -m pboot.server.control reload-routes  --socket /run/pboot/app.sock
+python -m pboot.server.control log-level --level debug --socket /run/pboot/app.sock
+python -m pboot.server.control hotload --name limits --socket /run/pboot/app.sock
+```
+
+`config` 与 `log-level` 是内置的；路由表、限流规则这类业务数据要自己注册一个刷新函数，
+在 master 里执行——`--hotload-module` 指向它，`setup(server)` 里挂上去：
+
+```python
+# myapp/hotload.py
+def setup(server):
+    server.hotload.register('routes', lambda: app.router.replace(build_routes()))
+    server.hotload.register('limits', lambda: app.limits.reload_from_config())
+```
+
+```bash
+pboot app:app --workers 4 --hotload-module myapp.hotload:setup       --control-socket /run/pboot/app.sock
+```
+
+刷新函数跑在控制面线程里、串行执行；任何一个抛异常，后面的不执行，响应里带回错误码。
+`log-level` 只改 master 自己的日志，worker 的级别在起进程时就定了——要统一就 `reload`。
+
+换代码只能起新进程。`reload` 是**滚动**换 worker，一次一个：
+
+- 新 worker 先起，必须活过 `--workers-rollout-grace`（默认 2 秒）才轮得到旧的退出。
+  新代码 import 就崩的话，旧的保留、这次替换记失败，服务不受影响——坏发布不会把服务打空。
+- 旧 worker 收到 `SIGTERM` 后优雅退出，超过 `--workers-kill-timeout` 才强杀。
+- `status` 里的 `rolling` 能看到进度（第几个、共几个、哪些失败了）。
+
+一个前提别忽略：**只有 `spawn` 才会重新 import 应用模块**。Linux 默认 `fork`，新 worker
+拿到的是 master 内存里的旧模块（master 通常没 import 过应用，所以多半还是新的，但依赖里
+只要有一个被 master 加载过，就会混进旧代码）。要代码热更新可靠，就显式指定：
+
+```bash
+pboot app:app --workers 4 --workers-spawn-method spawn
+```
+
+master 本身是常驻的：它持有监听 socket、控制面和 worker 表，不随 worker 更替退出；
+换 worker 期间控制面、`status`、`drain` 都还能用。
 
 ## Python API
 
