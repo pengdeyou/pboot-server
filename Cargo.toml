@@ -1,6 +1,6 @@
 [package]
 name = "pboot-server"
-version = "7.0.5"
+version = "7.0.6"
 description = "A Rust HTTP/1-2 and WebSocket server for Python applications, speaking RSGI, ASGI and WSGI"
 authors = ["Giovanni Barillari <g@baro.dev>", "pboot-org"]
 license = "BSD-3-Clause"

@@ -114,11 +114,13 @@ _FAST_SEND_ENABLED = os.environ.get('PBOOT_ASGI_FAST_RESPONSE', '').lower() not 
 
 
 def _attach_fast_send(scope, proto):
-    """把「一次调用写完整条响应」的捷径挂到 ``scope["extensions"]`` 上。
+    """把「一次调用写完整条响应」的捷径挂到 scope 顶层的私有键上。
 
     不能挂在 ``send`` 上：ASGI 中间件会把 ``send`` 包一层闭包，属性传不到框架
-    手里。scope 是同一个字典，框架在路由里直接读这个键；读不到就用标准的两条
-    消息路径，换别的服务器也不受影响。
+    手里。也不放 ``scope["extensions"]``：ASGI 规定那里只放可序列化的能力声明，
+    塞一个 bound method 进去，任何 dump scope 的应用（调试中间件、测试 app）
+    都会直接 500。scope 是同一个字典，框架在路由里读顶层键；读不到就用标准的
+    两条消息路径，换别的服务器也不受影响。
     """
     cls = type(proto)
     fast = _FAST_SEND.get(cls)
@@ -126,11 +128,7 @@ def _attach_fast_send(scope, proto):
         fast = _FAST_SEND[cls] = hasattr(proto, 'fast_response')
     if not fast or not _FAST_SEND_ENABLED:
         return
-    extensions = scope.get('extensions')
-    if extensions is None:
-        scope['extensions'] = {'pboot.fast_response': proto.fast_response}
-    else:
-        extensions['pboot.fast_response'] = proto.fast_response
+    scope['pboot.fast_response'] = proto.fast_response
 
 
 def _callback_wrapper(callback, scope_opts, state, access_log_fmt=None):

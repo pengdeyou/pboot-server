@@ -1,5 +1,6 @@
 import asyncio
 import multiprocessing as mp
+import os
 import socket
 import time
 from contextlib import asynccontextmanager, closing
@@ -60,11 +61,14 @@ async def _server(
             kwargs['static_path_dir_to_file'] = 'index.txt'
 
     succeeded, spawn_failures = False, 0
+    # spawn 冷启动要重新 import Rust 扩展和应用模块，本机能到 3 秒以上，
+    # 原来的 3 秒窗口一抖动就误报 "Cannot bind server"。
+    boot_timeout = float(os.getenv('PBOOT_TEST_BOOT_TIMEOUT', '20'))
     while spawn_failures < 3:
         proc = mp.get_context('spawn').Process(target=_serve, kwargs=kwargs)
         proc.start()
 
-        deadline = time.monotonic() + 3
+        deadline = time.monotonic() + boot_timeout
         while time.monotonic() < deadline:
             try:
                 await asyncio.sleep(0.05)
@@ -84,7 +88,7 @@ async def _server(
         spawn_failures += 1
 
     if not succeeded:
-        raise RuntimeError('Cannot bind server')
+        raise RuntimeError(f'server did not become reachable in {boot_timeout:.0f}s (spawned {spawn_failures} times)')
 
     try:
         yield port

@@ -59,7 +59,7 @@ class AbstractWorker:
     def _watcher(self):
         self.inner.join()
         if not self.interrupt_by_parent:
-            logger.error(f'Unexpected exit from worker-{self.idx + 1}')
+            logger.error(f'Unexpected exit from worker-{self.idx + 1} (exitcode: {self.inner.exitcode})')
             if self.parent.reload_on_changes and self.parent.reload_ignore_worker_failure:
                 return
             self.parent.interrupt_children.append(self.idx)
