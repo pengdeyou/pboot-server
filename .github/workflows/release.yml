@@ -147,6 +147,9 @@ jobs:
   release:
     runs-on: ubuntu-latest
     needs: [ sdist, wheels ]
+    # 平台矩阵里个别实验性组合（如 macOS 3.14t/3.15t）被取消时不能让整版发不出去：
+    # 版本号一旦发布不可重传，缺几个冷门轮子好过整版缺失。真实构建失败仍然拦住发布。
+    if: ${{ !cancelled() && !failure() }}
     environment:
       name: pypi
       url: https://pypi.org/p/pboot
