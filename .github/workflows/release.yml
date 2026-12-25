@@ -154,9 +154,13 @@ jobs:
       name: pypi
       url: https://pypi.org/p/pboot
     permissions:
+      contents: read
       id-token: write
 
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       # 版本号唯一来源是 Cargo.toml；tag 与它不一致时会静默重传旧版本（skip-existing 让上传显示成功）
       - name: Verify tag matches Cargo.toml version
         run: |
