@@ -157,6 +157,13 @@ jobs:
       id-token: write
 
     steps:
+      # 版本号唯一来源是 Cargo.toml；tag 与它不一致时会静默重传旧版本（skip-existing 让上传显示成功）
+      - name: Verify tag matches Cargo.toml version
+        run: |
+          v=$(grep -m1 '^version' Cargo.toml | sed -E 's/.*"(.*)".*/\1/')
+          t="${GITHUB_REF_NAME#v}"
+          echo "Cargo.toml=$v tag=$t"
+          [ "$v" = "$t" ] || { echo "::error::tag $t 与 Cargo.toml $v 不一致，拒绝发布"; exit 1; }
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: dist-*
