@@ -243,6 +243,16 @@ class MPServer(AbstractServer[WorkerProcess]):
             logger.error('ASGI lifespan startup failed', exc_info=lifespan_handler.exc)
             sys.exit(1)
 
+        # 事件循环阻塞监测：async 端点里误用同步阻塞调用时，几秒内就能在日志里
+        # 看到「阻塞了多少 ms + 当时卡在哪个协程」，不用等整站无响应再靠 py-spy
+        # 事后抓栈。PBOOT_LOOP_LAG_WARN_MS=0 可关闭；监测自身异常不能影响启动。
+        try:
+            from pboot.kernel.loopwatch import install as _install_loopwatch
+
+            _install_loopwatch(loop)
+        except Exception:  # noqa: BLE001
+            logger.debug('loop watchdog install failed', exc_info=True)
+
         worker = ASGIWorker(
             worker_id,
             sock,
